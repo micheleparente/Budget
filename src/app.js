@@ -73,9 +73,9 @@ function clean(o){const d=Object.assign({},o);delete d.id;return d}
 
 // ---------- render ----------
 let raf=0;function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})}
-const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','dati'];
+const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati'];
 function tabOf(v){return v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
-function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula}[S.view]||vHome}
+function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula,stipmedio:vStipMedio}[S.view]||vHome}
 // pagina di un altro mese, senza toccare lo stato (per lo swipe)
 function htmlMese(m){const o=S.mese;S.mese=m;try{return viewFn()()}finally{S.mese=o}}
 // la pagina scorre dentro #scr (così su iPhone non compare la barra di scorrimento)
@@ -551,7 +551,8 @@ function vAltro(){
      link('previsioni','Previsioni '+S.anno,'Spese ricorrenti: certe, variabili e budget'),
      creato?azione('annullaanno','Annulla previsionale '+nx,`Toglie le voci create in automatico (quelle inserite o modificate a mano restano)`)
            :azione('creaanno','Crea previsionale '+nx,`Riporta nel ${nx} le spese ricorrenti attive a Dicembre; prima vedi l'elenco`),
-     link('simula','Simulatore','Prova spese e netti ipotetici senza toccare i dati')])+
+     link('simula','Simulatore','Prova spese e netti ipotetici senza toccare i dati'),
+     link('stipmedio','Stipendio medio','Con uno stipendio ipotetico, quanto avanza ogni mese')])+
    gruppo('Impostazioni',[
      link('categorie','Categorie e metodi','Categorie di spesa e di entrata, metodi di pagamento'),
      link('dati','Dati e sincronizzazione','Google Sheet, stato della sincronizzazione, esporta in Excel')])+
@@ -600,6 +601,31 @@ function vCategorie(){
     body=`<div class="actions"><button class="pill-btn" data-act="newmet">+ Nuovo metodo di pagamento</button></div><p class="note">Conti e carte con cui paghi o ricevi. Sono solo informativi: non cambiano i calcoli.</p><section class="card tight"><div class="list">${all.map((m,i)=>`<div class="item"><span class="grow"><span class="t">${esc(m)}</span><span class="s">${n(m)?(n(m)===1?'usato in 1 voce':'usato in '+n(m)+' voci'):'non usato'}</span></span>${ordBtns('metmove',String(i),m,i,all.length)}<button class="link" data-act="editmet1" data-id="${i}">Modifica</button></div>`).join('')}</div></section>`;
   }
   return header('Categorie',{month:false,h:'Categorie'})+tabs+body;
+}
+// ---------- STIPENDIO MEDIO (solo simulazione: nessun dato salvato nel foglio) ----------
+function smGet(){try{return localStorage.getItem('budget-stipmedio')||''}catch(e){return ''}}
+function vStipMedio(){
+  if(!cats().length)return header('Stipendio medio')+onboarding();
+  return header('Stipendio medio',{month:false,h:'Stipendio medio'})+
+   `<section class="card"><div class="field"><label for="sm-v">Stipendio medio al mese (€)</label><input id="sm-v" class="big num" inputmode="decimal" placeholder="0,00" value="${esc(smGet())}" data-input="stipmedio" autocomplete="off"></div><p class="note">Solo una simulazione: non cambia stipendi, saldi né avanzi dell'app. Il valore resta qui finché non lo cambi.</p></section>`+
+   `<div id="sm-res">${smRisultati()}</div>`;
+}
+function smRisultati(){
+  const v=num(smGet()),y=Y(),M=y.mesi,t=today();
+  const ix=S.anno===t.getFullYear()?t.getMonth():-1;
+  if(isNaN(v)||v<=0)return `<section class="card"><p class="empty">Scrivi uno stipendio medio per vedere gli avanzi di ogni mese del ${S.anno}.</p></section>`;
+  let cum=0;const R=M.map(m=>{const sal=r2(v-m.spese);cum=r2(cum+sal);return {m:m.m,spese:m.spese,sal,cum,fut:m.stato==='futuro'}});
+  const fine=R[11].cum,spe=r2(R.reduce((a,x)=>a+x.spese,0)),pos=R.filter(x=>x.sal>=0).length;
+  // grafico: una barra per l'avanzo di ogni mese
+  const W=340,H=150,pad=6,top=10,bot=20,ch=H-top-bot,bw=(W-pad*2)/12;
+  const vals=R.flatMap(x=>[x.sal,0]),mx=Math.max(...vals),mn=Math.min(...vals),rg=(mx-mn)||1;
+  const yy=x=>top+(mx-x)/rg*ch,z=yy(0);
+  const bars=R.map((x,i)=>{const y1=Math.min(yy(x.sal),z),h=Math.max(1,Math.abs(yy(x.sal)-z));return `<rect x="${(pad+i*bw+bw*.2).toFixed(1)}" y="${y1.toFixed(1)}" width="${(bw*.6).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${x.sal<0?'var(--neg)':'var(--ink)'}" opacity="${x.fut?.45:1}"/><text x="${(pad+i*bw+bw/2).toFixed(1)}" y="${H-5}" text-anchor="middle" font-size="9.5" fill="var(--sub)">${MB[i][0]}</text>`}).join('');
+  const svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Avanzo di ogni mese"><line x1="${pad}" x2="${W-pad}" y1="${z.toFixed(1)}" y2="${z.toFixed(1)}" stroke="var(--line)"/>${bars}</svg>`;
+  const cell=(x,cls='')=>`<td class="${cls}">${Math.abs(x)<0.005?'–':n2(x)}</td>`;
+  const rows=R.map((x,i)=>`<tr class="${i===ix?'cur':''} ${x.fut?'fut':''}"><td>${MB[i]}</td>${cell(x.spese)}${cell(x.sal,x.sal<0?'neg':'pos')}${cell(x.cum,x.cum<0?'neg':'pos')}</tr>`).join('');
+  return `<section class="card"><div class="row-head"><div><p class="eyebrow">Avanzo a fine ${S.anno}</p><span class="num ${fine<0?'neg':'pos'}" style="font-size:30px;font-weight:800;letter-spacing:-.6px">${sgn(fine)}</span></div><div style="text-align:right"><p class="eyebrow">Mesi in positivo</p><span class="num" style="font-size:17px;font-weight:800">${pos} su 12</span></div></div>${svg}<p class="note">Barre: avanzo di ogni mese (in rosso se negativo, più chiare per i mesi futuri).</p></section>`+
+   `<section class="card tight" aria-label="Mese per mese"><div class="row-head" style="padding:14px 0 4px"><h2>Mese per mese</h2><span class="small muted">stipendio ${eur(v)}</span></div><table class="yt"><thead><tr><th>Mese</th><th>Spese</th><th>Avanzo</th><th>Cumulato</th></tr></thead><tbody>${rows}<tr class="tot"><td>Tot.</td>${cell(spe)}${cell(fine,fine<0?'neg':'pos')}<td></td></tr></tbody></table><p class="note" style="padding:8px 0 14px">Spese = quelle già inserite nell'app (effettive + previste). Avanzo = stipendio medio − spese del mese; Cumulato = somma degli avanzi da Gennaio. Non conta entrate extra né riporto. In corsivo i mesi futuri.</p></section>`;
 }
 function simData(){
   const D=Object.assign({},S.D);
@@ -1033,7 +1059,7 @@ document.addEventListener('click',async e=>{
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
   }
 });
-document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{localStorage.setItem('budget-stipmedio',t.value)}catch(x){}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
 // Tasto Cerca della tastiera: chiude la tastiera
 document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.id==='reg-q'&&(e.key==='Enter'||e.keyCode===13)){e.preventDefault();t.blur()}});
 // X nella ricerca del Registro: svuota il testo; la tastiera resta com'era (aperta se lo era, altrimenti non compare)
