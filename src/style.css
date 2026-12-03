@@ -417,3 +417,15 @@ body{height:100%;overflow:hidden;background:var(--bg)}
 .an-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:0 4px;border-radius:24px;background:var(--glass);border:1px solid var(--glass-line)}
 .an-nav .ghost{width:44px;height:44px;color:var(--ink)}
 .an-nl{font-size:17px;font-weight:800;text-align:center}
+
+/* Stipendio medio › Mese per mese */
+.smhead{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.smlist{display:flex;flex-direction:column}
+.smrow{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.smrow:last-child{border-bottom:0}
+.smrow .grow{display:flex;flex-direction:column;flex:1;min-width:0}
+.smrow .t{font-weight:700;font-size:15px}
+.smrow .s{font-size:12.5px;color:var(--sub)}
+.smrow .s b{color:var(--ink)}
+.smrow input{width:128px;height:44px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px;text-align:right;color:var(--ink)}
+.smrow input.mod{border-color:var(--ink);font-weight:800}
