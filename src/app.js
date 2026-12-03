@@ -603,33 +603,39 @@ function vCategorie(){
   return header('Categorie',{month:false,h:'Categorie'})+tabs+body;
 }
 // ---------- STIPENDIO MEDIO (solo simulazione: nessun dato salvato nel foglio) ----------
-// modo 'media' = una cifra unica; modo 'mesi' = 14 mensilità (storico + modifiche), media = somma / 12
+// modo 'storico' = netti dallo storico stipendi + eventuale aumento da un mese; modo 'media' = una cifra unica
 function smGet(){try{return localStorage.getItem('budget-stipmedio')||''}catch(e){return ''}}
-function smModo(){try{return localStorage.getItem('budget-stipmodo')==='mesi'?'mesi':'media'}catch(e){return 'media'}}
-function smOv(){try{return JSON.parse(localStorage.getItem('budget-stipmesi')||'{}')}catch(e){return {}}}
-function smOvSet(o){try{localStorage.setItem('budget-stipmesi',JSON.stringify(o))}catch(e){}}
-const SM_ORD=[1,2,3,4,5,6,7,14,8,9,10,11,12,13];
+function smModo(){try{return localStorage.getItem('budget-stipmodo')==='media'?'media':'storico'}catch(e){return 'storico'}}
+function smAumAll(){try{return JSON.parse(localStorage.getItem('budget-stipaum')||'{}')}catch(e){return {}}}
+function smAum(anno=S.anno){const a=smAumAll()[anno]||{};return {dal:+a.dal||9,imp:a.imp||''}}
+function smAumSet(anno,v){const o=smAumAll();if(v)o[anno]=v;else delete o[anno];try{localStorage.setItem('budget-stipaum',JSON.stringify(o))}catch(e){}}
 // storico: per ogni mensilità l'ultimo netto registrato (stesso anno o anni precedenti)
-function smStorico(anno){const o={};for(let m=1;m<=14;m++){const s=(S.D.stipendi||[]).filter(x=>x.mese===m&&x.anno<=anno&&x.netto!=null&&x.netto!=='').sort((x,y)=>y.anno-x.anno)[0];o[m]=s?{v:+s.netto,anno:s.anno,stato:s.stato||'confermato'}:null}return o}
-function smMesi(anno){const st=smStorico(anno),ov=smOv()[anno]||{},o={};for(let m=1;m<=14;m++){const x=ov[m];o[m]=x!=null&&x!==''&&!isNaN(num(x))?num(x):(st[m]?st[m].v:0)}return o}
-function smValore(){if(smModo()==='mesi'){const M=smMesi(S.anno);return r2(Object.values(M).reduce((a,b)=>a+b,0)/12)}return num(smGet())}
+function smStorico(anno){const o={};for(let m=1;m<=14;m++){const s=(S.D.stipendi||[]).filter(x=>x.mese===m&&x.anno<=anno&&x.netto!=null&&x.netto!=='').sort((x,y)=>y.anno-x.anno)[0];o[m]=s?+s.netto:0}return o}
+// mese in cui si incassa la mensilità (14ª a Luglio, 13ª a Dicembre)
+const smPaga=m=>m===14?7:m===13?12:m;
+function smMesi(anno,conAum=true){const st=smStorico(anno),a=smAum(anno),d=num(a.imp),o={};for(let m=1;m<=14;m++)o[m]=r2(st[m]+(conAum&&!isNaN(d)&&smPaga(m)>=a.dal?d:0));return o}
+const smMediaDi=M=>r2(Object.values(M).reduce((x,y)=>x+y,0)/12);
+function smValore(){return smModo()==='storico'?smMediaDi(smMesi(S.anno)):num(smGet())}
+function smAttiva(){return smModo()==='media'?!!smGet():!isNaN(num(smAum().imp))&&num(smAum().imp)!==0}
+function smInfo(){const B=smMesi(S.anno,false),A_=smMesi(S.anno),base=smMediaDi(B),a=smAum(),d=num(a.imp),dm=r2((Object.values(A_).reduce((x,y)=>x+y,0)-Object.values(B).reduce((x,y)=>x+y,0))/12);
+  return !isNaN(d)&&d!==0?`Base dallo storico ${eur(base)} · ${d>0?'+':'−'}${eur(Math.abs(dm))} al mese con ${d>0?"l'aumento":'la riduzione'} da ${MESI[a.dal-1]}`:`Base dallo storico stipendi: (12 netti + 13ª + 14ª) / 12`}
 function vStipMedio(){
   if(!cats().length)return header('Stipendio medio')+onboarding();
   const modo=smModo();
-  const seg=`<div class="seg" role="group" aria-label="Come simulare" style="margin-bottom:14px"><button data-act="smmodo" data-k="media" aria-pressed="${modo==='media'}">Una media</button><button data-act="smmodo" data-k="mesi" aria-pressed="${modo==='mesi'}">Mese per mese</button></div>`;
+  const seg=`<div class="seg" role="group" aria-label="Come simulare" style="margin-bottom:14px"><button data-act="smmodo" data-k="storico" aria-pressed="${modo==='storico'}">Dallo storico</button><button data-act="smmodo" data-k="media" aria-pressed="${modo==='media'}">Una cifra</button></div>`;
+  const del=`<div class="actions" id="sm-del" ${smAttiva()?'':'hidden'}><button class="pill-btn danger" data-act="smdel">Elimina la simulazione</button></div>`;
   let card;
-  if(modo==='media')card=`<section class="card">${seg}<div class="field"><label for="sm-v">Stipendio medio al mese (€)</label><input id="sm-v" class="big num" inputmode="decimal" placeholder="0,00" value="${esc(smGet())}" data-input="stipmedio" autocomplete="off"></div><p class="note">Solo una simulazione: non cambia stipendi, saldi né avanzi dell'app. Il valore resta qui finché non lo cambi.</p></section>`;
-  else{
-    const st=smStorico(S.anno),ov=smOv()[S.anno]||{},nmod=Object.keys(ov).length;
-    const rows=SM_ORD.map(m=>{const h=st[m],x=ov[m],mod=x!=null;return `<div class="smrow"><span class="grow"><span class="t">${nomeStip(m)}</span><span class="s" data-smst="${m}">${h?`storico ${n2(h.v)}${h.anno!==S.anno?' ('+h.anno+')':h.stato==='simulato'?' (stima)':''}`:'nessuno storico'}</span></span><input class="num${mod?' mod':''}" inputmode="decimal" data-input="stipmese" data-m="${m}" value="${esc(mod?String(x):(h?n2(h.v):''))}" placeholder="0,00" autocomplete="off" aria-label="Netto ${nomeStip(m)}"></div>`}).join('');
-    card=`<section class="card">${seg}<div class="smhead"><p class="eyebrow">Stipendio medio risultante</p><span class="num" id="sm-media" style="font-size:26px;font-weight:800;letter-spacing:-.5px">${eur(smValore())}</span><span class="small muted">(12 netti + 13ª + 14ª) / 12</span></div><div class="smlist">${rows}</div>${nmod?`<button class="link" data-act="smreset">Ripristina tutti i valori dallo storico</button>`:''}<p class="note">I netti partono dallo storico stipendi (l'ultimo registrato per ogni mensilità). Cambiane uno, ad esempio da un aumento in poi: la media si ricalcola. I valori cambiati hanno il bordo scuro. Solo una simulazione, nessun dato viene salvato nell'app.</p></section>`;
-  }
+  if(modo==='media')card=`<section class="card">${seg}<div class="field"><label for="sm-v">Stipendio medio al mese (€)</label><input id="sm-v" class="big num" inputmode="decimal" placeholder="0,00" value="${esc(smGet())}" data-input="stipmedio" autocomplete="off"></div><p class="note">Solo una simulazione: non cambia stipendi, saldi né avanzi dell'app. Il valore resta qui finché non lo elimini.</p>${del}</section>`;
+  else{const a=smAum();
+    card=`<section class="card">${seg}<p class="eyebrow">Stipendio medio</p><span class="num" id="sm-media" style="font-size:30px;font-weight:800;letter-spacing:-.6px">${eur(smValore())}</span><p class="note" id="sm-info" style="margin-top:2px">${smInfo()}</p>
+    <p class="eyebrow" style="margin-top:16px">Aumento (facoltativo)</p><div class="two"><div class="field"><label for="sm-dal">Dal mese</label><select id="sm-dal" data-input="smaum">${MESI.map((n,i)=>`<option value="${i+1}" ${a.dal===i+1?'selected':''}>${n}</option>`).join('')}</select></div><div class="field"><label for="sm-imp">€ in più al mese</label><input id="sm-imp" class="num" inputmode="decimal" placeholder="0,00" value="${esc(a.imp)}" data-input="smaum" autocomplete="off"></div></div>
+    <p class="note">Si aggiunge al netto di ogni mese dal mese scelto, anche a 14ª e 13ª se arrivano dopo. Solo una simulazione: nessun dato viene salvato nell'app.</p>${del}</section>`}
   return header('Stipendio medio',{month:false,h:'Stipendio medio'})+card+`<div id="sm-res">${smRisultati()}</div>`;
 }
 function smRisultati(){
   const v=smValore(),y=Y(),M=y.mesi,t=today();
   const ix=S.anno===t.getFullYear()?t.getMonth():-1;
-  if(isNaN(v)||v<=0)return `<section class="card"><p class="empty">${smModo()==='mesi'?'Inserisci i netti dei mesi':'Scrivi uno stipendio medio'} per vedere gli avanzi di ogni mese del ${S.anno}.</p></section>`;
+  if(isNaN(v)||v<=0)return `<section class="card"><p class="empty">${smModo()==='storico'?'Nessuno stipendio nello storico: scegli «Una cifra»':'Scrivi uno stipendio medio'} per vedere gli avanzi di ogni mese del ${S.anno}.</p></section>`;
   let cum=0;const R=M.map(m=>{const sal=r2(v-m.spese);cum=r2(cum+sal);return {m:m.m,spese:m.spese,sal,cum,fut:m.stato==='futuro'}});
   const fine=R[11].cum,spe=r2(R.reduce((a,x)=>a+x.spese,0)),pos=R.filter(x=>x.sal>=0).length;
   // grafico: una barra per l'avanzo di ogni mese
@@ -641,7 +647,7 @@ function smRisultati(){
   const cell=(x,cls='')=>`<td class="${cls}">${Math.abs(x)<0.005?'–':n2(x)}</td>`;
   const rows=R.map((x,i)=>`<tr class="${i===ix?'cur':''} ${x.fut?'fut':''}"><td>${MB[i]}</td>${cell(x.spese)}${cell(x.sal,x.sal<0?'neg':'pos')}${cell(x.cum,x.cum<0?'neg':'pos')}</tr>`).join('');
   return `<section class="card"><div class="row-head"><div><p class="eyebrow">Avanzo a fine ${S.anno}</p><span class="num ${fine<0?'neg':'pos'}" style="font-size:30px;font-weight:800;letter-spacing:-.6px">${sgn(fine)}</span></div><div style="text-align:right"><p class="eyebrow">Mesi in positivo</p><span class="num" style="font-size:17px;font-weight:800">${pos} su 12</span></div></div>${svg}<p class="note">Barre: avanzo di ogni mese (in rosso se negativo, più chiare per i mesi futuri).</p></section>`+
-   `<section class="card tight" aria-label="Mese per mese"><div class="row-head" style="padding:14px 0 4px"><h2>Mese per mese</h2><span class="small muted">${smModo()==='mesi'?'media':'stipendio'} ${eur(v)}</span></div><table class="yt"><thead><tr><th>Mese</th><th>Spese</th><th>Avanzo</th><th>Cumulato</th></tr></thead><tbody>${rows}<tr class="tot"><td>Tot.</td>${cell(spe)}${cell(fine,fine<0?'neg':'pos')}<td></td></tr></tbody></table><p class="note" style="padding:8px 0 14px">Spese = quelle già inserite nell'app (effettive + previste). Avanzo = stipendio medio − spese del mese (anche in Mese per mese si usa la media, come lo stipendio standard dell'app); Cumulato = somma degli avanzi da Gennaio. Non conta entrate extra né riporto. In corsivo i mesi futuri.</p></section>`;
+   `<section class="card tight" aria-label="Mese per mese"><div class="row-head" style="padding:14px 0 4px"><h2>Mese per mese</h2><span class="small muted">media ${eur(v)}</span></div><table class="yt"><thead><tr><th>Mese</th><th>Spese</th><th>Avanzo</th><th>Cumulato</th></tr></thead><tbody>${rows}<tr class="tot"><td>Tot.</td>${cell(spe)}${cell(fine,fine<0?'neg':'pos')}<td></td></tr></tbody></table><p class="note" style="padding:8px 0 14px">Spese = quelle già inserite nell'app (effettive + previste). Avanzo = stipendio medio − spese del mese (come lo stipendio standard dell'app); Cumulato = somma degli avanzi da Gennaio. Non conta entrate extra né riporto. In corsivo i mesi futuri.</p></section>`;
 }
 function simData(){
   const D=Object.assign({},S.D);
@@ -1019,7 +1025,7 @@ document.addEventListener('click',async e=>{
     case 'mode':S.mode=S.mode==='auto'?'light':S.mode==='light'?'dark':'auto';saveMode();break;
     case 'setmode':S.mode=k;saveMode();break;
     case 'smmodo':try{localStorage.setItem('budget-stipmodo',k)}catch(x){}render();break;
-    case 'smreset':{const o=smOv();delete o[String(S.anno)];smOvSet(o);render();break}
+    case 'smdel':smAumSet(String(S.anno),null);try{localStorage.removeItem('budget-stipmedio');localStorage.setItem('budget-stipmodo','storico');localStorage.removeItem('budget-stipmesi')}catch(x){}render();toast('Simulazione eliminata: torni allo storico');break;
     case 'kpi':S.kpi=k;render();break;
     case 'catall':S.catAll=!S.catAll;render();break;
     case 'setmese':S.mese=+k;render();break;
@@ -1077,7 +1083,7 @@ document.addEventListener('click',async e=>{
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
   }
 });
-document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='stipmese'){const m=t.dataset.m,o=smOv(),A=String(S.anno),st=smStorico(S.anno)[m];o[A]=o[A]||{};const sv=st?n2(st.v):'';if(t.value.trim()===''||t.value===sv||(st&&num(t.value)===st.v))delete o[A][m];else o[A][m]=t.value;if(!Object.keys(o[A]).length)delete o[A];smOvSet(o);const mod=o[A]&&o[A][m]!=null;t.classList.toggle('mod',!!mod);const md=document.getElementById('sm-media');if(md)md.textContent=eur(smValore());const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{localStorage.setItem('budget-stipmedio',t.value)}catch(x){}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='smaum'){const imp=document.getElementById('sm-imp').value,dal=+document.getElementById('sm-dal').value;smAumSet(String(S.anno),imp.trim()?{dal,imp}:(dal!==9?{dal,imp:''}:null));const md=document.getElementById('sm-media');if(md)md.textContent=eur(smValore());const inf=document.getElementById('sm-info');if(inf)inf.innerHTML=smInfo();const dl=document.getElementById('sm-del');if(dl)dl.hidden=!smAttiva();const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{localStorage.setItem('budget-stipmedio',t.value)}catch(x){}{const dl=document.getElementById('sm-del');if(dl)dl.hidden=!smAttiva()}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
 // Tasto Cerca della tastiera: chiude la tastiera
 document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.id==='reg-q'&&(e.key==='Enter'||e.keyCode===13)){e.preventDefault();t.blur()}});
 // X nella ricerca del Registro: svuota il testo; la tastiera resta com'era (aperta se lo era, altrimenti non compare)
