@@ -1435,18 +1435,53 @@ function sheetAdd(kind='uscita'){
 function sheetMov(id){
   const s=S.D.movimenti.find(x=>x.id===id);if(!s)return;
   if(s.gruppo&&s.tipo==='spesa')return sheetGruppo(s.gruppo);
-  const tit=s.tipo==='spesa'?'Modifica uscita':s.tipo==='reso'?'Modifica storno / reso':'Modifica entrata spot';
-  openSheet(tit,`<form id="f-m" novalidate style="display:flex;flex-direction:column;gap:14px">${s.gruppo?`<p class="note">Quota ${esc(s.quota)} di un'uscita da ${eur(+s.totale||0)} ripartita su più mesi.</p>`:''}
-   <div class="field"><label for="m-imp">Importo (€)</label><input id="m-imp" class="big num" inputmode="decimal" value="${inp(s.importo)}"></div>
-   ${s.tipo!=='spot'?`<div class="field"><label for="m-cat">Categoria</label><select id="m-cat">${catOptions(s.categoria)}</select></div>`:`<div class="field"><label for="m-ecat">Categoria entrata</label><select id="m-ecat">${ecatOptions(s.categoria)}</select></div>`}
-   <div class="field"><label for="m-met">${s.tipo==='spesa'?'Metodo di pagamento':'Accreditato su'}</label><select id="m-met">${metOptions(s.metodo||'')}</select></div>
+  let verso=s.tipo==='spesa'?'uscita':'entrata',sub=s.tipo==='reso'?'reso':'spot',ptipo='certo';
+  const catSp=s.tipo!=='spot'?s.categoria:'',catEn=s.tipo==='spot'?s.categoria:'';
+  const g0=/^\d{4}-\d{2}-(\d{2})/.exec(s.data||'');
+  const PTN={certo:'Diventa pagata da sola nel giorno di addebito; puoi correggerla dopo.',variabile:'Dal giorno di addebito resta "da confermare" finché non scrivi l\'importo vero.',budget:'Tetto mensile che le spese vere consumano. A mese chiuso conta solo il reale.'};
+  openSheet('Modifica movimento',`${s.gruppo?'':`<div class="seg" role="group" aria-label="Tipo di movimento"><button type="button" data-verso="uscita">Uscita</button><button type="button" data-verso="entrata">Entrata</button><button type="button" data-verso="prevista">Prevista</button></div>
+   <div class="seg k-ent" role="group" aria-label="Tipo di entrata"><button type="button" data-sub="spot">Spot</button><button type="button" data-sub="reso">Storno / reso</button></div>`}
+   <form id="f-m" novalidate style="display:flex;flex-direction:column;gap:14px">${s.gruppo?`<p class="note">Quota ${esc(s.quota)} di un'uscita da ${eur(+s.totale||0)} ripartita su più mesi.</p>`:''}
+   <div class="field"><label for="m-imp" id="m-implbl">Importo (€)</label><input id="m-imp" class="big num" inputmode="decimal" value="${inp(s.importo)}"></div>
+   <div class="field k-cat"><label for="m-cat">Categoria</label><select id="m-cat">${catSp?'':'<option value="" selected disabled>Scegli una categoria</option>'}${catOptions(catSp)}</select></div>
+   <div class="field k-ecat"><label for="m-ecat">Categoria entrata</label><select id="m-ecat">${ecatOptions(catEn)}</select></div>
+   <div class="field"><label for="m-met" id="m-metlbl">Metodo di pagamento</label><select id="m-met">${metOptions(s.metodo||'')}</select></div>
+   <div class="field k-prev"><label>Tipo di previsione</label><div class="seg" role="group" aria-label="Tipo di previsione"><button type="button" data-ptipo="certo">Importo certo</button><button type="button" data-ptipo="variabile">Variabile</button><button type="button" data-ptipo="budget">Budget</button></div><p class="note" id="m-ptnote"></p></div>
+   <div class="field k-prev k-pg"><label for="m-pg">Giorno di addebito</label><input id="m-pg" inputmode="numeric" value="${g0?+g0[1]:''}" placeholder="es. 5"></div>
    <div class="field"><label for="m-desc">Descrizione</label><input id="m-desc" value="${esc(s.descrizione)}"></div>
-   <div class="two"><div class="field"><label for="m-data">Data</label><input id="m-data" type="date" value="${esc(s.data||'')}"></div><div class="field"><label for="m-mese">Mese di addebito</label><select id="m-mese">${addebitoOptions(s.anno,s.anno,s.mese)}</select></div></div>
+   <div class="two" id="m-two"><div class="field k-date"><label for="m-data">Data</label><input id="m-data" type="date" value="${esc(s.data||'')}"></div><div class="field"><label for="m-mese">Mese di addebito</label><select id="m-mese">${addebitoOptions(s.anno,s.anno,s.mese)}</select></div></div>
+   <p class="note k-resonote">Lo storno o reso riduce la spesa della categoria: il saldo del mese risale dell'importo.</p>
+   <p class="note k-prev">Diventa una spesa prevista del mese di addebito e non conta più come pagata.</p>
    <div class="actions"><button class="pill-btn danger" type="button" id="m-del">Elimina</button><button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
     const $=q=>el.querySelector(q);
+    const sync=()=>{
+      el.querySelectorAll('[data-verso]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.verso===verso));
+      el.querySelectorAll('[data-sub]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sub===sub));
+      el.querySelectorAll('[data-ptipo]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ptipo===ptipo));
+      const pv=verso==='prevista',sp=verso==='entrata'&&sub==='spot';
+      const show=(c,v)=>el.querySelectorAll(c).forEach(x=>x.hidden=!v);
+      show('.k-ent',verso==='entrata');show('.k-cat',!sp);show('.k-ecat',sp);show('.k-prev',pv);show('.k-pg',pv&&ptipo!=='budget');show('.k-date',!pv);$('#m-two').style.gridTemplateColumns=pv?'1fr':'';show('.k-resonote',verso==='entrata'&&sub==='reso');
+      $('#m-metlbl').textContent=verso==='entrata'?'Accreditato su':'Metodo di pagamento';
+      $('#m-implbl').textContent=pv?(ptipo==='budget'?'Budget del mese (€)':'Importo previsto (€)'):'Importo (€)';
+      $('#m-ptnote').textContent=PTN[ptipo]};
+    el.querySelectorAll('[data-verso]').forEach(b=>b.onclick=()=>{verso=b.dataset.verso;sync()});
+    el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
+    el.querySelectorAll('[data-ptipo]').forEach(b=>b.onclick=()=>{ptipo=b.dataset.ptipo;sync()});
+    sync();
     $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}
-      const nd=clean(s);Object.assign(nd,{importo:r2(v),descrizione:$('#m-desc').value.trim(),data:$('#m-data').value||null,...leggiAddebito($('#m-mese').value),metodo:$('#m-met').value||null});if($('#m-cat'))nd.categoria=$('#m-cat').value;if($('#m-ecat'))nd.categoria=$('#m-ecat').value||null;
-      await put('movimenti/'+s.id,nd);close();toast(`Aggiornato: ${eur(v)}${nd.categoria?' '+(nd.tipo==='spot'?entName(nd.categoria):catName(nd.categoria)):''} · ${nomeAddebito(nd.anno,nd.mese)}`)};
+      const sp=verso==='entrata'&&sub==='spot';const cat=sp?($('#m-ecat').value||null):$('#m-cat').value;
+      if(!sp&&!cat){$('#m-cat').focus();toast('Scegli una categoria');return}
+      const desc=$('#m-desc').value.trim(),met=$('#m-met').value||null,{anno,mese}=leggiAddebito($('#m-mese').value);
+      if(verso==='prevista'){
+        if(!await confirmBox('Trasforma in prevista',`"${esc(desc||catName(cat))}" da ${eur(v)} esce dal registro dei pagati e diventa una spesa prevista di ${nomeAddebito(anno,mese)}. Procedo?`,'Trasforma'))return;
+        const g=parseInt($('#m-pg').value,10);
+        await batch(async()=>{await del('movimenti/'+s.id);await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:false,metodo:met,freq:12,rate:false},[{anno,m:mese}],v,null)});
+        close();toast(`Ora è prevista: ${desc||catName(cat)} ${eur(v)} · ${nomeAddebito(anno,mese)}`);return}
+      const tipo=verso==='uscita'?'spesa':sub;
+      const nd=clean(s);Object.assign(nd,{tipo,categoria:cat,importo:r2(v),descrizione:desc||(tipo==='spot'?(entName(cat)||'Entrata'):catName(cat)),data:$('#m-data').value||null,anno,mese,metodo:met});
+      await put('movimenti/'+s.id,nd);close();
+      const TL={spesa:'uscita',reso:'storno / reso',spot:'entrata spot'};
+      toast(`${tipo!==s.tipo?'Ora è '+TL[tipo]+': ':'Aggiornato: '}${eur(v)}${nd.categoria?' '+(tipo==='spot'?entName(nd.categoria):catName(nd.categoria)):''} · ${nomeAddebito(anno,mese)}`)};
     $('#m-del').onclick=async()=>{close();
       if(s.gruppo){const all=S.D.movimenti.filter(x=>x.gruppo===s.gruppo);if(!await confirmBox('Elimina uscita ripartita',`Eliminare tutte le ${all.length} quote di "${esc(s.descrizione)}"? Per togliere una sola quota, modificane l'importo.`,'Elimina tutte',true))return;for(const x of all)await del('movimenti/'+x.id);toast('Eliminate '+all.length+' quote');return}
       if(await confirmBox('Elimina movimento',`Eliminare "${esc(s.descrizione)}" da ${eur(+s.importo)}?`,'Elimina',true)){await del('movimenti/'+s.id);toast('Movimento eliminato')}};
