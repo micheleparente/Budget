@@ -840,15 +840,8 @@ function kpiLista(y,m,mi){
     row('Spese del mese',st==='chiuso'?'Effettive':'Effettive + previste',eur(m.spese),'','#registro')+
     row('Avanzo cumulato',`Gennaio – ${MESI[mi]}`,sgn(m.avanzo),m.avanzo<0?'neg':'pos','#anno')+
     row('Fine anno','Previsione '+S.anno,sgn(fine),fine<0?'neg':'pos','#anno')+
-    pareggioRow(fine,row)+
     row(st==='chiuso'?'Rispetto alla media':'Previste vs media',med?`Media mesi chiusi ${eur(med)} · ${Math.abs(Math.round(d/med*100))}% ${d>0?'in più':'in meno'}`:'Nessun mese chiuso da confrontare',d==null?'—':sgn(d),d==null?'':d>0?'neg':'pos','#dashboard')+
    `</section>`;
-}
-// Margine a pareggio: quanto si può ancora spendere oltre le spese già previste per chiudere l'anno a zero (= Fine anno).
-function pareggioRow(fine,row){
-  const t=today();let sub='Per chiudere l\'anno a pareggio';
-  if(fine>0&&S.anno===t.getFullYear()){const gg=Math.round((new Date(S.anno,11,31)-new Date(S.anno,t.getMonth(),t.getDate()))/864e5)+1;sub=`A pareggio · ${eur(fine/gg)} al giorno`}
-  return fine<0?row('Da recuperare',sub,eur(-fine),'neg','#anno'):row('Puoi ancora spendere',sub,eur(fine),'','#anno');
 }
 function vHome(){
   if(!cats().length)return homeHd()+onboarding();
