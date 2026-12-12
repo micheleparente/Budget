@@ -1,0 +1,45 @@
+# A ogni modifica: ricompila l'app, esegue tutti i controlli e pubblica il sito SOLO se sono tutti superati.
+# Se un controllo fallisce il sito resta alla versione precedente (che funzionava) e GitHub manda una mail.
+name: Controlli e pubblicazione
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  controlli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installa Playwright (usa il Chrome già presente)
+        run: npm install --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Tutti i controlli
+        run: npm test
+  pubblica:
+    needs: controlli
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepara il sito
+        run: mkdir -p _site && cp index.html sw.js *.webmanifest *.png .nojekyll _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

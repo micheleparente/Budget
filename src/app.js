@@ -87,9 +87,14 @@ function render(){
   if(!S.ready){v.innerHTML=stateScreen();return}
   if(!SYNC.api&&S.view!=='collega'){S.view='collega'}
   v.classList.remove('fit');
-  v.innerHTML=viewFn()();
+  // rete di sicurezza: se una pagina va in errore, il resto dell'app (barra, +, altre pagine) continua a funzionare
+  try{v.innerHTML=viewFn()()}catch(e){console.error('Errore nella pagina '+S.view,e);v.innerHTML=errScreen(e);return}
   if(S.view==='home'&&cats().length)v.classList.add('fit'); // Home a pagina unica, senza scorrimento
   if(SYNC.api&&!S.chAsk&&chiusurePendenti().length){S.chAsk=true;let done=false;try{done=sessionStorage.getItem('budget-chask')==='1';sessionStorage.setItem('budget-chask','1')}catch(e){}if(!done)setTimeout(()=>{if(!document.querySelector('.sheet'))sheetChiusura()},900)}
+}
+function errScreen(e){
+  const det=String((e&&e.message)||e||'').replace(/[<>&]/g,'');
+  return `<div class="card"><h2>Questa pagina non si è aperta</h2><p class="note">I tuoi dati sono al sicuro nel Google Sheet. Puoi usare le altre pagine e il tasto + come sempre.</p><p class="note small">Dettaglio per Claude: ${S.view} · ${det}</p><div class="actions"><a class="pill-btn soft" href="#home">Torna alla Home</a><button class="pill-btn" type="button" onclick="location.reload()">Ricarica</button></div></div>`;
 }
 function stateScreen(){
   if(S.err==='nodb')return '<div class="card"><h2>Dati non raggiungibili</h2><p class="note">Apri l\'app dal link claude.ai con il tuo account: i dati sono salvati lì.</p></div>';

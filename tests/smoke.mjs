@@ -1,0 +1,189 @@
+// Prova completa dell'app in un iPhone simulato (Chrome headless + Playwright), con dati finti.
+// Apre ogni pagina, ogni mese e anno, nei due temi e in date diverse (anche il cambio d'anno),
+// e controlla che non ci siano errori, schermate vuote o importi "NaN"/"undefined".
+// Prova anche l'inserimento di un'uscita e l'invio al finto Google Sheet.
+// Uso: node tests/smoke.mjs   (prima: cd src && python3 build.py)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const { makeFixture } = require('./fixture.js');
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SITE = path.join(ROOT, 'src', 'site');
+const VIEWS = ['home', 'dashboard', 'dettaglio', 'registro', 'analisi', 'entrate', 'altro', 'anno', 'prospetto', 'previsioni', 'categorie', 'simula', 'stipmedio', 'dati'];
+const MENSILI = ['home', 'dashboard', 'dettaglio', 'registro'];
+const BAD = /\bNaN\b|undefined|Infinity|\[object /;
+
+// server statico: pagina generata + icone e manifest dalla radice
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (p === '/') p = '/index.html';
+  const f = p === '/index.html' ? path.join(SITE, 'index.html') : path.join(ROOT, path.basename(p));
+  if (!fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  const type = f.endsWith('.html') ? 'text/html' : f.endsWith('.png') ? 'image/png' : f.endsWith('.js') ? 'text/javascript' : 'application/json';
+  res.writeHead(200, { 'Content-Type': type }); res.end(fs.readFileSync(f));
+});
+await new Promise(r => server.listen(0, r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+
+const failures = [];
+const fail = (sc, msg) => { failures.push(`[${sc}] ${msg}`); console.log(`  ✗ ${msg}`); };
+
+function applyOps(data, ops) {
+  for (const o of ops) {
+    data[o.col] = data[o.col] || [];
+    if (o.op === 'replace') { data[o.col] = o.rows.slice(); continue; }
+    const i = data[o.col].findIndex(r => String(r.id) === String(o.id));
+    if (o.op === 'delete') { if (i >= 0) data[o.col].splice(i, 1); continue; }
+    const row = Object.assign({}, o.data, { id: o.id });
+    if (i >= 0) data[o.col][i] = row; else data[o.col].push(row);
+  }
+}
+
+async function scenario(browser, sc) {
+  console.log(`• ${sc.name}`);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push('errore JS: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push('console: ' + m.text()); });
+  await page.clock.setFixedTime(new Date(sc.now));
+  const data = sc.data;
+  const posts = [];
+  await page.route(/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr|cdnjs/, r => r.abort());
+  await page.route(/script\.google\.com/, async r => {
+    if (sc.offline) return r.abort('internetdisconnected');
+    const hdr = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' };
+    if (r.request().method() === 'POST') {
+      const body = JSON.parse(r.request().postData());
+      if (body.key !== 'test') return r.fulfill({ status: 200, headers: hdr, body: JSON.stringify({ ok: false, error: 'chiave errata' }) });
+      posts.push(body.ops); applyOps(data, body.ops);
+    }
+    await r.fulfill({ status: 200, headers: hdr, body: JSON.stringify({ ok: true, data }) });
+  });
+  await page.addInitScript(([mode, cache, chask]) => {
+    localStorage.setItem('budget-api', JSON.stringify({ url: 'https://script.google.com/macros/s/TEST/exec', key: 'test' }));
+    localStorage.setItem('budget-mode', mode);
+    if (cache) localStorage.setItem('budget-cache', JSON.stringify(cache));
+    if (chask) sessionStorage.setItem('budget-chask', '1');
+  }, [sc.mode || 'light', sc.cache || null, sc.chask !== false]);
+
+  await page.goto(BASE + '#home');
+  try { await page.waitForSelector('#splash', { state: 'detached', timeout: 20000 }); }
+  catch { fail(sc.name, 'la schermata di avvio non si chiude'); }
+
+  // eventuale foglio aperto all'avvio (es. "Chiusura di …"): deve esserci e poi lo chiudo
+  if (sc.expectSheet) {
+    const t = await page.locator('.sheet').count();
+    if (!t) fail(sc.name, 'atteso un foglio all\'avvio (' + sc.expectSheet + ') ma non è comparso');
+  }
+  await page.evaluate(() => { if (typeof sheetClose === 'function' && sheetClose) sheetClose(); });
+
+  const check = async (label) => {
+    const r = await page.evaluate(() => { const v = document.getElementById('view'); return { len: v.innerText.trim().length, txt: v.innerText }; });
+    if (r.len < 20) fail(sc.name, `${label}: pagina vuota`);
+    const m = r.txt.match(BAD);
+    if (m) { const i = r.txt.indexOf(m[0]); fail(sc.name, `${label}: compare "${m[0]}" → …${r.txt.slice(Math.max(0, i - 60), i + 20).replace(/\s+/g, ' ')}…`); }
+  };
+
+  const Y = new Date(sc.now).getFullYear();
+  for (const anno of sc.anni || [Y]) {
+    for (const v of VIEWS) {
+      await page.evaluate(([v, anno]) => { S.anno = anno; S.detCat = 'spesa'; location.hash = '#' + v; }, [v, anno]);
+      await page.waitForTimeout(60);
+      await page.evaluate(() => { if (typeof sheetClose === 'function' && sheetClose) sheetClose(); render(); });
+      if (MENSILI.includes(v)) {
+        for (let m = 1; m <= 12; m++) { await page.evaluate(m => { S.mese = m; render(); }, m); await check(`${v} ${m}/${anno}`); }
+      } else await check(`${v} ${anno}`);
+    }
+  }
+
+  if (sc.interact) {
+    await page.evaluate(() => { S.anno = new Date().getFullYear(); S.mese = new Date().getMonth() + 1; location.hash = '#home'; });
+    await page.waitForTimeout(100);
+    const prima = await page.evaluate(() => computeYear(S.D, S.anno, today()).mesi[S.mese - 1].spese);
+    // nuova uscita dal "+"
+    await page.click('#fab');
+    await page.waitForSelector('#f-add');
+    await page.fill('#a-imp', '45,50');
+    await page.selectOption('#a-cat', 'benz');
+    await page.fill('#a-desc', 'Prova automatica');
+    await page.click('#f-add button[type=submit]');
+    await page.waitForTimeout(1500);
+    const sent = posts.flat().find(o => o.op === 'set' && o.col === 'movimenti' && o.data.descrizione === 'Prova automatica');
+    if (!sent) fail(sc.name, 'l\'uscita inserita non è arrivata al Google Sheet');
+    else if (Math.abs(sent.data.importo - 45.5) > 0.001) fail(sc.name, `importo inviato ${sent.data.importo} invece di 45.5`);
+    const dopo = await page.evaluate(() => computeYear(S.D, S.anno, today()).mesi[S.mese - 1].spese);
+    // la benzina ha un budget di 100: la spesa cresce solo oltre il budget, quindi controllo che non diminuisca
+    if (dopo < prima) fail(sc.name, `spese del mese scese da ${prima} a ${dopo} dopo un'uscita`);
+    const coda = await page.evaluate(() => SYNC.queue.length);
+    if (coda) fail(sc.name, `${coda} modifiche rimaste in coda dopo il salvataggio`);
+
+    // il movimento compare nel Registro e il foglio di modifica si apre
+    await page.evaluate(() => { location.hash = '#registro'; });
+    await page.waitForTimeout(150);
+    if (!(await page.locator('#view', { hasText: 'Prova automatica' }).count())) fail(sc.name, 'il movimento non compare nel Registro');
+    const id = sent && sent.id;
+    if (id) {
+      await page.evaluate(id => sheetMov(id), id);
+      await page.waitForTimeout(200);
+      if (!(await page.locator('.sheet').count())) fail(sc.name, 'il foglio "Modifica movimento" non si apre');
+      await page.evaluate(() => sheetClose && sheetClose());
+    }
+    // altri fogli di inserimento: entrata e prevista
+    for (const k of ['stipendio', 'spot', 'reso', 'prevista']) {
+      await page.evaluate(k => { if (sheetClose) sheetClose(); sheetAdd(k); }, k);
+      await page.waitForTimeout(100);
+      if (!(await page.locator('#f-add').count())) fail(sc.name, `il modulo "${k}" non si apre`);
+    }
+    await page.evaluate(() => sheetClose && sheetClose());
+
+    // rete di sicurezza: una pagina in errore non deve bloccare l'app
+    await page.evaluate(() => { window.__vs = vStipMedio; vStipMedio = () => { throw new Error('prova'); }; location.hash = '#stipmedio'; });
+    await page.waitForTimeout(150);
+    if (!(await page.locator('#view', { hasText: 'Questa pagina non si è aperta' }).count())) fail(sc.name, 'pagina in errore: manca il messaggio di sicurezza');
+    await page.evaluate(() => { vStipMedio = window.__vs; location.hash = '#registro'; });
+    await page.waitForTimeout(150);
+    await check('registro dopo una pagina in errore');
+    const i = errors.findIndex(e => e.includes('Errore nella pagina stipmedio'));
+    if (i >= 0) errors.splice(i, 1);
+  }
+
+  if (sc.offline) {
+    const shown = await page.evaluate(() => S.D && S.D.movimenti.length);
+    if (!shown) fail(sc.name, 'offline: non mostra i dati salvati sul telefono');
+  }
+
+  for (const e of errors) fail(sc.name, e);
+  await ctx.close();
+}
+
+const chromePath = process.env.CHROME_PATH || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
+const browser = await chromium.launch({ executablePath: chromePath, args: ['--no-sandbox'] });
+const Y = 2026;
+const scenari = [
+  { name: `Metà dicembre ${Y}, tema chiaro, tutte le pagine (anni ${Y - 1}–${Y + 1}) + inserimento`, now: `${Y}-12-12T10:00:00`, data: makeFixture(Y), anni: [Y - 1, Y, Y + 1], interact: true },
+  { name: `Luglio ${Y}, tema scuro`, now: `${Y}-07-15T10:00:00`, data: makeFixture(Y), mode: 'dark', interact: true },
+  { name: `2 gennaio ${Y + 1}: cambio d'anno, riporto automatico, budget da chiudere`, now: `${Y + 1}-01-02T09:00:00`, data: makeFixture(Y, { confermati: 12 }), anni: [Y, Y + 1], chask: false, expectSheet: 'Chiusura di Dicembre' },
+  { name: `31 dicembre ${Y} alle 23:59`, now: `${Y}-12-31T23:59:00`, data: makeFixture(Y, { confermati: 12 }) },
+  { name: 'Primo avvio: foglio vuoto', now: `${Y}-12-12T10:00:00`, data: { movimenti: [], previsioni: [], stipendi: [], categorie: [], metodi: [], riporti: [] } },
+  { name: 'Senza rete: usa la copia sul telefono', now: `${Y}-12-12T10:00:00`, data: {}, cache: makeFixture(Y), offline: true },
+];
+// facoltativo: prova anche con una copia dei dati veri (file JSON fuori dal repository, mai da committare)
+if (process.env.DATI) {
+  const vero = () => JSON.parse(fs.readFileSync(process.env.DATI, 'utf8'));
+  const oggi = new Date();
+  scenari.push({ name: 'Dati veri, oggi', now: oggi.toISOString(), data: vero(), anni: [oggi.getFullYear() - 1, oggi.getFullYear(), oggi.getFullYear() + 1] });
+  scenari.push({ name: 'Dati veri, 2 gennaio dell\'anno prossimo', now: `${oggi.getFullYear() + 1}-01-02T09:00:00`, data: vero(), anni: [oggi.getFullYear(), oggi.getFullYear() + 1], chask: false, mode: 'dark' });
+}
+for (const sc of scenari) await scenario(browser, sc);
+await browser.close();
+server.close();
+
+if (failures.length) { console.log(`\n${failures.length} problemi trovati.`); process.exit(1); }
+console.log('\nTutto a posto: nessun errore.');

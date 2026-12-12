@@ -1,0 +1,12 @@
+{
+  "name": "budget",
+  "private": true,
+  "description": "App Budget di Michele: controlli automatici (i file dell'app sono in src/)",
+  "scripts": {
+    "build": "cd src && mkdir -p site && python3 build.py",
+    "test": "npm run build && node scripts/controlla-build.js && node --test tests/calc.test.js && node tests/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}
