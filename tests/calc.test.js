@@ -121,6 +121,18 @@ test('riporto: manuale per un anno senza spese, automatico dall\'avanzo di Dicem
   assert.equal(computeYear(D, 2026, oggi).riporto, 0); // disavanzo: niente riporto
 });
 
+test('riporto: entra nei conti dell\'anno nuovo solo dal 1° gennaio (prima è una stima a parte)', () => {
+  const D = base({ stipendi: [...stip(2026, imp12(1000))], movimenti: [{ id: 'x', anno: 2026, mese: 1, tipo: 'spesa', categoria: 'b', importo: 100 }] });
+  const prima = computeYear(D, 2027, new Date(2026, 11, 20, 10)); // 20 dicembre 2026
+  assert.ok(prima.riporto > 0);
+  assert.equal(prima.riportoIncl, false);
+  assert.equal(prima.mesi[0].disp, prima.std); // Gennaio senza riporto
+  const dopo = computeYear(D, 2027, new Date(2027, 0, 1, 0, 1)); // 1° gennaio 2027
+  assert.equal(dopo.riportoIncl, true);
+  assert.equal(dopo.mesi[0].disp, r2(dopo.std + dopo.riporto));
+  assert.equal(dopo.mesi[11].avanzo, r2(prima.mesi[11].avanzo + dopo.riporto)); // fine anno = stesso calcolo + riporto
+});
+
 test('con i dati finti completi i totali tornano e non ci sono valori non numerici', () => {
   for (const [y, o] of [[2026, {}], [2025, {}], [2027, {}]]) {
     const Y = computeYear(D_(2026), y, oggi);

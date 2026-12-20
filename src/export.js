@@ -29,7 +29,7 @@ function buildWorkbook(ExcelJS,D,anno,oggi,nome){
     row.eachCell({includeEmpty:true},c=>{if(c.col<=15)c.border={bottom:thin}});return row};
   put(5,'Stipendio standard',y.mesi.map(()=>y.std));
   put(6,'Entrate spot',y.mesi.map(m=>m.spot));
-  put(7,'Riporto anno precedente',y.mesi.map((m,i)=>i===0?y.riporto:0),{media:false});
+  put(7,'Riporto anno precedente',y.mesi.map((m,i)=>i===0&&y.riportoIncl?y.riporto:0),{media:false});
   const te=put(8,'TOTALE ENTRATE',[...Array(12)].map(()=>0),{fill:SOFT,media:false});
   for(let i=0;i<12;i++){const L=col(i+2);te.getCell(i+2).value={formula:`SUM(${L}5:${L}7)`};te.getCell(i+2).font=font({bold:true})}
   te.getCell(1).font=font({bold:true});

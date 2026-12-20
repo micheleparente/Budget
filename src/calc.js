@@ -33,7 +33,7 @@ function nettiAnno(D,anno){
   return res;
 }
 function annoHaDati(D,a){return (D.movimenti||[]).some(x=>x.anno===a)||(D.previsioni||[]).some(x=>x.anno===a)||(D.stipendi||[]).some(x=>x.anno===a)}
-// Riporto di Gennaio: se l'anno prima è nell'app = avanzo di Dicembre dell'anno prima, solo se positivo (automatico);
+// Riporto di Gennaio (conta nei totali solo dal 1° gennaio, vedi computeYear): se l'anno prima è nell'app = avanzo di Dicembre dell'anno prima, solo se positivo (automatico);
 // un valore inserito a mano (solo per gli anni prima dell'uso dell'app, es. 2026) ha la precedenza.
 function riportoInfo(D,anno,oggi){
   const man=((D.config&&D.config.riporti)||{})[String(anno)];
@@ -54,6 +54,9 @@ function computeYear(D,anno,oggi){
   const totNetti=Object.values(N).reduce((a,n)=>a+(+n.netto||0),0);
   const std=r2(totNetti/12);
   const RI=riportoInfo(D,anno,oggi),riporto=RI.v;
+  // regola di Michele (20/12/2026): il riporto entra nei conti dell'anno solo dal 1° gennaio di quell'anno;
+  // prima è solo una stima mostrata a parte (saldo, avanzo cumulato e fine anno restano senza riporto)
+  const riportoIncl=anno<=oggi.getFullYear();
   const cat={};
   const mk=(id,c)=>cat[id]||(cat[id]={id,nome:c?c.nome:id,tipo:c?c.tipo:'variabile',mesi:Array(12).fill(0),reale:Array(12).fill(0)});
   cats.forEach(c=>mk(c.id,c));
@@ -76,13 +79,13 @@ function computeYear(D,anno,oggi){
   const mesi=[];let cum=0;
   for(let m=1;m<=12;m++){
     const spot=r2(mov.filter(x=>x.mese===m&&x.tipo==='spot').reduce((a,x)=>a+(+x.importo),0));
-    const disp=r2(std+spot+(m===1?riporto:0));
+    const disp=r2(std+spot+(m===1&&riportoIncl?riporto:0));
     const all=Object.values(cat);
     const tot=r2(all.reduce((a,c)=>a+c.mesi[m-1],0));
     const fisse=r2(all.filter(c=>c.tipo==='fissa').reduce((a,c)=>a+c.mesi[m-1],0));
     const saldo=r2(disp-tot);cum=r2(cum+saldo);
     mesi.push({m,spot,disp,spese:tot,fisse,variabili:r2(tot-fisse),saldo,avanzo:cum,stato:monthState(anno,m,oggi),daconf:ist.filter(i=>i.m===m&&i.stato==='daconfermare').length});
   }
-  return {anno,std,riporto,riportoAuto:RI.auto,riportoAvanzo:RI.av,netti:N,totNetti:r2(totNetti),cat:Object.values(cat),mesi,ist};
+  return {anno,std,riporto,riportoIncl,riportoAuto:RI.auto,riportoAvanzo:RI.av,netti:N,totNetti:r2(totNetti),cat:Object.values(cat),mesi,ist};
 }
 if(typeof module!=='undefined')module.exports={computeYear,istanze,nettiAnno,r2,monthState,dataAddebito};

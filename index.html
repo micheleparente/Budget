@@ -489,7 +489,7 @@ function nettiAnno(D,anno){
   return res;
 }
 function annoHaDati(D,a){return (D.movimenti||[]).some(x=>x.anno===a)||(D.previsioni||[]).some(x=>x.anno===a)||(D.stipendi||[]).some(x=>x.anno===a)}
-// Riporto di Gennaio: se l'anno prima è nell'app = avanzo di Dicembre dell'anno prima, solo se positivo (automatico);
+// Riporto di Gennaio (conta nei totali solo dal 1° gennaio, vedi computeYear): se l'anno prima è nell'app = avanzo di Dicembre dell'anno prima, solo se positivo (automatico);
 // un valore inserito a mano (solo per gli anni prima dell'uso dell'app, es. 2026) ha la precedenza.
 function riportoInfo(D,anno,oggi){
   const man=((D.config&&D.config.riporti)||{})[String(anno)];
@@ -510,6 +510,9 @@ function computeYear(D,anno,oggi){
   const totNetti=Object.values(N).reduce((a,n)=>a+(+n.netto||0),0);
   const std=r2(totNetti/12);
   const RI=riportoInfo(D,anno,oggi),riporto=RI.v;
+  // regola di Michele (20/12/2026): il riporto entra nei conti dell'anno solo dal 1° gennaio di quell'anno;
+  // prima è solo una stima mostrata a parte (saldo, avanzo cumulato e fine anno restano senza riporto)
+  const riportoIncl=anno<=oggi.getFullYear();
   const cat={};
   const mk=(id,c)=>cat[id]||(cat[id]={id,nome:c?c.nome:id,tipo:c?c.tipo:'variabile',mesi:Array(12).fill(0),reale:Array(12).fill(0)});
   cats.forEach(c=>mk(c.id,c));
@@ -532,14 +535,14 @@ function computeYear(D,anno,oggi){
   const mesi=[];let cum=0;
   for(let m=1;m<=12;m++){
     const spot=r2(mov.filter(x=>x.mese===m&&x.tipo==='spot').reduce((a,x)=>a+(+x.importo),0));
-    const disp=r2(std+spot+(m===1?riporto:0));
+    const disp=r2(std+spot+(m===1&&riportoIncl?riporto:0));
     const all=Object.values(cat);
     const tot=r2(all.reduce((a,c)=>a+c.mesi[m-1],0));
     const fisse=r2(all.filter(c=>c.tipo==='fissa').reduce((a,c)=>a+c.mesi[m-1],0));
     const saldo=r2(disp-tot);cum=r2(cum+saldo);
     mesi.push({m,spot,disp,spese:tot,fisse,variabili:r2(tot-fisse),saldo,avanzo:cum,stato:monthState(anno,m,oggi),daconf:ist.filter(i=>i.m===m&&i.stato==='daconfermare').length});
   }
-  return {anno,std,riporto,riportoAuto:RI.auto,riportoAvanzo:RI.av,netti:N,totNetti:r2(totNetti),cat:Object.values(cat),mesi,ist};
+  return {anno,std,riporto,riportoIncl,riportoAuto:RI.auto,riportoAvanzo:RI.av,netti:N,totNetti:r2(totNetti),cat:Object.values(cat),mesi,ist};
 }
 
 // Esportazione Excel: fogli Spese (prospetto), Registro, Stipendi. Usa ExcelJS.
@@ -573,7 +576,7 @@ function buildWorkbook(ExcelJS,D,anno,oggi,nome){
     row.eachCell({includeEmpty:true},c=>{if(c.col<=15)c.border={bottom:thin}});return row};
   put(5,'Stipendio standard',y.mesi.map(()=>y.std));
   put(6,'Entrate spot',y.mesi.map(m=>m.spot));
-  put(7,'Riporto anno precedente',y.mesi.map((m,i)=>i===0?y.riporto:0),{media:false});
+  put(7,'Riporto anno precedente',y.mesi.map((m,i)=>i===0&&y.riportoIncl?y.riporto:0),{media:false});
   const te=put(8,'TOTALE ENTRATE',[...Array(12)].map(()=>0),{fill:SOFT,media:false});
   for(let i=0;i<12;i++){const L=col(i+2);te.getCell(i+2).value={formula:`SUM(${L}5:${L}7)`};te.getCell(i+2).font=font({bold:true})}
   te.getCell(1).font=font({bold:true});
@@ -798,12 +801,12 @@ function prossimi7Row(){
 function panoramicaCard(y,m,mi){
   const st=m.stato,lastClosed=y.mesi.filter(x=>x.stato==='chiuso').pop(),fine=y.mesi[11].avanzo;
   const tiles=S.kpi==='mese'?[
-    {l:'Disponibilità',v:eur(m.disp),n:m.spot?'Standard + spot':(S.mese===1&&y.riporto?'Standard + riporto':'Stipendio standard'),hero:true},
+    {l:'Disponibilità',v:eur(m.disp),n:m.spot?'Standard + spot':(S.mese===1&&y.riporto&&y.riportoIncl?'Standard + riporto':'Stipendio standard'),hero:true},
     {l:'Spese del mese',v:eur(m.spese),n:st==='chiuso'?'Effettive':'Effettive + previste'},
     {l:'Avanzo cumulato',v:sgn(m.avanzo),n:`Gen – ${MB[mi]}`,c:m.avanzo<0?'neg':'pos'},
     {l:'Fine anno',v:sgn(fine),n:'Previsione',c:fine<0?'neg':'pos'}
   ]:[
-    {l:'Entrate',sim:Object.values(y.netti).some(x=>x.stato!=='confermato'),v:eur(y.mesi.reduce((a,x)=>a+x.disp,0)),n:'Netti + spot + riporto',hero:true},
+    {l:'Entrate',sim:Object.values(y.netti).some(x=>x.stato!=='confermato'),v:eur(y.mesi.reduce((a,x)=>a+x.disp,0)),n:y.riportoIncl?'Netti + spot + riporto':'Netti + spot',hero:true},
     {l:'Spese',v:eur(y.mesi.reduce((a,x)=>a+x.spese,0)),n:'Effettive + previste'},
     {l:'Avanzo a oggi',v:lastClosed?sgn(lastClosed.avanzo):'—',n:lastClosed?`Gen – ${MB[lastClosed.m-1]}`:'Nessun mese chiuso',c:lastClosed&&lastClosed.avanzo<0?'neg':'pos'},
     {l:'Fine anno',v:sgn(fine),n:'Previsione',c:fine<0?'neg':'pos'}
@@ -841,7 +844,8 @@ function kpiLista(y,m,mi){
   const d=med?r2(m.spese-med):null;
   const row=(l,sub,v,c,href)=>`<${href?`a href="${href}"`:'div'} class="krow"><span class="kl"><span>${l}</span>${sub?`<small>${sub}</small>`:''}</span><span class="kv num ${c||''}">${v}</span></${href?'a':'div'}>`;
   return `<section class="card klist" aria-label="Panoramica del mese">`+
-    row('Disponibilità',m.spot?'Standard + entrate spot':(S.mese===1&&y.riporto?'Standard + riporto':'Stipendio standard'),eur(m.disp))+
+    row('Disponibilità',m.spot?'Standard + entrate spot':(S.mese===1&&y.riporto&&y.riportoIncl?'Standard + riporto':'Stipendio standard'),eur(m.disp))+
+    (S.mese===1&&y.riporto?`<button class="krow" data-act="editriporto" style="width:100%;background:none;border:0;border-top:1px solid var(--line);font:inherit;text-align:left;cursor:pointer"><span class="kl"><span>Riporto dal ${S.anno-1}</span><small>${y.riportoIncl?'Incluso nella disponibilità':'Stima · conta dal 1° gennaio'}</small></span><span class="kv num ${y.riportoIncl?'':'muted'}">${y.riporto<0?'−':'+'}${eur(Math.abs(y.riporto))}</span></button>`:'')+
     row('Spese del mese',st==='chiuso'?'Effettive':'Effettive + previste',eur(m.spese),'','#registro')+
     row('Avanzo cumulato',`Gennaio – ${MESI[mi]}`,sgn(m.avanzo),m.avanzo<0?'neg':'pos','#anno')+
     row('Fine anno','Previsione '+S.anno,sgn(fine),fine<0?'neg':'pos','#anno')+
@@ -943,7 +947,7 @@ function vAnno(){
   ${speP>0.004?`<p class="note" style="margin-top:10px">Delle spese, ${eur(speF)} sono${fatti.length?` da Gennaio a ${MESI[fatti.length-1]}`:''} e ${eur(speP)} previste nei mesi che mancano.</p>`:''}</section>`;
   // mese per mese
   const cell=(v,cls='')=>`<td class="${cls}">${Math.abs(v)<0.005?'–':n2(v)}</td>`;
-  const rows=M.map((m,i)=>`<tr class="click ${i===ix?'cur':''} ${m.stato==='futuro'?'fut':''}" data-act="apmese" data-k="${m.m}"><td>${MB[i]}${m.spot>0.004||(i===0&&y.riporto)?'<i class="plus" aria-label="con entrate extra">+</i>':''}</td>${cell(m.disp)}${cell(m.spese)}${cell(m.saldo,m.saldo<0?'neg':'pos')}${cell(m.avanzo,m.avanzo<0?'neg':'pos')}</tr>`).join('');
+  const rows=M.map((m,i)=>`<tr class="click ${i===ix?'cur':''} ${m.stato==='futuro'?'fut':''}" data-act="apmese" data-k="${m.m}"><td>${MB[i]}${m.spot>0.004||(i===0&&y.riporto&&y.riportoIncl)?'<i class="plus" aria-label="con entrate extra">+</i>':''}</td>${cell(m.disp)}${cell(m.spese)}${cell(m.saldo,m.saldo<0?'neg':'pos')}${cell(m.avanzo,m.avanzo<0?'neg':'pos')}</tr>`).join('');
   const mpm=`<section class="card tight" aria-label="Mese per mese"><div class="row-head" style="padding:14px 0 4px"><h2>Mese per mese</h2><span class="small muted">tocca un mese</span></div><table class="yt"><thead><tr><th>Mese</th><th>Entrate</th><th>Spese</th><th>Saldo</th><th>Avanzo</th></tr></thead><tbody>${rows}<tr class="tot"><td>Tot.</td>${cell(ent)}${cell(spe)}${cell(fine,fine<0?'neg':'pos')}<td></td></tr></tbody></table><p class="note" style="padding:8px 0 14px">${ix>=0?'Evidenziato il mese in corso. ':''}In corsivo i mesi futuri (previsione). <b>+</b> = entrate extra o riporto. Saldo = entrate − spese del mese; Avanzo = somma dei saldi da Gennaio.</p></section>`;
   // categorie nell'anno
   const tipoCol={fissa:'var(--fixed)',variabile:'var(--var)',investimento:'var(--pos)',simulazione:'var(--sub)'};
@@ -952,7 +956,7 @@ function vAnno(){
   const shown=S.annoZero?all:piene;
   const catCard=`<section class="card" aria-label="Categorie nell'anno"><div class="row-head"><h2>Categorie nell'anno</h2><span class="small muted">totale e media</span></div>${splitBar({spese:spe,fisse:fis,variabili:r2(spe-fis)})}<div style="margin-top:6px">${shown.map(x=>{const pc=spe>0?Math.round(x.tot/spe*100):0;const med=media(x.c,S.anno);return `<button class="catrow yc" data-act="dettcat" data-id="${esc(x.c.id)}"><span class="l1"><span class="nm"><i class="dot" style="background:${tipoCol[x.tipo]||'var(--var)'}"></i>${esc(x.c.nome)}</span><span class="num">${eur(x.tot)}</span></span><span class="l2">${sparkCat(x.c,y)}<span class="mm"><span>Media <b class="num">${n2(med)}</b> · 12 mesi <b class="num">${n2(r2(x.tot/12))}</b></span><span>${pc}% delle spese</span></span></span></button>`}).join('')||'<p class="empty">Nessuna spesa in questo anno.</p>'}</div>${vuote?`<button class="link" data-act="annozero">${S.annoZero?'Nascondi le categorie a zero':`Mostra anche le categorie a zero (${vuote})`}</button>`:''}<p class="note">Media = mesi chiusi; 12 mesi = totale / 12. Barre: in blu i mesi passati, in grigio i futuri, scura il mese in corso.</p></section>`;
   // entrate
-  const entCard=`<section class="card" aria-label="Entrate dell'anno"><div class="row-head"><h2>Entrate dell'anno</h2><a class="link" href="#entrate" style="text-decoration:none;display:inline-flex;align-items:center">Apri</a></div><div class="cmp e3"><span>Netti (12 + 13ª + 14ª)</span><strong class="num">${eur(y.totNetti)}</strong><span>Stipendio standard</span><strong class="num">${eur(y.std)}/mese</strong><span>Entrate spot</span><strong class="num">${eur(spot)}</strong><span>Riporto a Gennaio</span><strong class="num">${eur(y.riporto)}</strong><span><b>Totale disponibile</b></span><strong class="num">${eur(ent)}</strong></div>${nSim?`<p class="note" style="margin-top:8px"><span class="chip sim">STIMA ANNO PRECEDENTE</span> ${nSim} ${nSim===1?'netto è ancora una stima':'netti sono ancora stime'} dall'anno precedente: quando inserisci il netto vero tutto si ricalcola.</p>`:''}</section>`;
+  const entCard=`<section class="card" aria-label="Entrate dell'anno"><div class="row-head"><h2>Entrate dell'anno</h2><a class="link" href="#entrate" style="text-decoration:none;display:inline-flex;align-items:center">Apri</a></div><div class="cmp e3"><span>Netti (12 + 13ª + 14ª)</span><strong class="num">${eur(y.totNetti)}</strong><span>Stipendio standard</span><strong class="num">${eur(y.std)}/mese</strong><span>Entrate spot</span><strong class="num">${eur(spot)}</strong><span>Riporto a Gennaio${y.riportoIncl?'':'<span class="small muted" style="display:block">stima, si somma dal 1° gennaio</span>'}</span><strong class="num ${y.riportoIncl?'':'muted'}">${eur(y.riporto)}</strong><span><b>Totale disponibile</b></span><strong class="num">${eur(ent)}</strong></div>${nSim?`<p class="note" style="margin-top:8px"><span class="chip sim">STIMA ANNO PRECEDENTE</span> ${nSim} ${nSim===1?'netto è ancora una stima':'netti sono ancora stime'} dall'anno precedente: quando inserisci il netto vero tutto si ricalcola.</p>`:''}</section>`;
   // confronto con l'anno prima
   let apCard='';
   if(haDati(S.anno-1)){const yp=Y(S.anno-1),eP=sum(yp.mesi,'disp'),sP=sum(yp.mesi,'spese'),fP=yp.mesi[11].avanzo;
@@ -985,7 +989,7 @@ function righeMese(anno,m){
   const y=Y(anno);const rows=[];
   S.D.movimenti.filter(x=>x.anno===anno&&x.mese===m).forEach(x=>rows.push({k:'mov',x,data:x.data||'',entrata:x.tipo!=='spesa',importo:+x.importo,cat:x.categoria||null,met:x.metodo||'',stato:'effettivo'}));
   y.ist.filter(i=>i.m===m).forEach(i=>rows.push({k:'ist',i,data:anno+'-'+pad(m)+'-'+pad(i.p.giorno||28),entrata:false,importo:i.importo,cat:i.p.categoria,met:i.p.metodo||'',stato:i.stato}));
-  if(m===1&&y.riporto)rows.push({k:'rip',data:anno+'-01-01',entrata:true,importo:y.riporto,cat:null,met:'',stato:'effettivo',auto:y.riportoAuto});
+  if(m===1&&y.riporto&&y.riportoIncl)rows.push({k:'rip',data:anno+'-01-01',entrata:true,importo:y.riporto,cat:null,met:'',stato:'effettivo',auto:y.riportoAuto});
   Object.entries(y.netti).forEach(([mm,n])=>{if(meseStip(+mm)===m)rows.push({k:'stip',mm:+mm,n,data:n.stato==='confermato'&&n.doc&&n.doc.data?n.doc.data:'',entrata:true,importo:n.netto,cat:null,stato:n.stato==='confermato'?'effettivo':'previsto'})});
   return rows;
 }
@@ -1176,7 +1180,7 @@ function vEntrate(){
    (rows.length?`<div class="table-box"><table><thead><tr><th>Mese</th><th>Netto</th><th>Lordo</th><th>Δ netto a.p.</th><th>Δ lordo a.p.</th><th>Stato</th></tr></thead><tbody>${rows.join('')}<tr class="tot"><td>Totale</td><td>${n2(y.totNetti)}</td><td>${tl?n2(tl):'–'}</td><td>${pt?(y.totNetti>=pt?'+':'')+n2(r2(y.totNetti-pt)):'–'}</td><td>${plt&&tl?(tl>=plt?'+':'')+n2(r2(tl-plt)):'–'}</td><td></td></tr><tr class="tot"><td>Media mensile</td><td>${n2(r2(y.totNetti/12))}</td><td>${tl?n2(r2(tl/12)):'–'}</td><td>${pt?n2(r2((y.totNetti-pt)/12)):'–'}</td><td>${plt&&tl?n2(r2((tl-plt)/12)):'–'}</td><td></td></tr></tbody></table></div>`+
    (tl?`<section class="card"><h2>Tasse e contributi ${S.anno}${simAnno?' <span class="chip sim">CON STIME</span>':''}</h2><div class="tiles"><div class="tile"><span class="t-l">Lordo − netto</span><span class="t-v num">${eur(tasse)}</span><span class="t-n">${(tasse/tl*100).toFixed(2).replace('.',',')}% del lordo</span></div><div class="tile"><span class="t-l">Media mensile</span><span class="t-v num">${eur(r2(tasse/12))}</span><span class="t-n">${ptasse?'a.p. '+eur(r2(ptasse/12)):'—'}</span></div></div>${ptasse?`<p class="note">${S.anno-1}: ${eur(ptasse)}, ${(ptasse/plt*100).toFixed(2).replace('.',',')}% del lordo · differenza ${sgn(r2(tasse-ptasse))}</p>`:''}</section>`:'')+
    (conf.length>1?`<p class="sec-title">Confronto tra gli anni</p><div class="table-box"><table><thead><tr><th>Anno</th><th>Netto</th><th>Media mese</th><th>Lordo</th><th>Tasse</th><th>Δ netto a.p.</th></tr></thead><tbody>${confRows}</tbody></table></div><p class="note">Netto e lordo comprendono 13ª e 14ª. Media mese = netto / 12 (lo stipendio standard). SIM = anno con netti ancora stimati.</p>`:''):'<p class="empty">Nessuno stipendio registrato per il '+S.anno+' né per l\'anno prima.</p>')+
-   `<p class="sec-title">Entrate spot</p><section class="card tight"><div class="list"><button class="item" data-act="editriporto"><span class="badge in">A.P.</span><span class="grow"><span class="t">Riporto dall'anno precedente</span><span class="s">${y.riportoAuto?`Avanzo di Dicembre ${S.anno-1}${y.riportoAvanzo<0?' negativo: non riportato':''} · automatico`:'Inserito a mano · conta solo a Gennaio'}</span></span><span class="amt">${eur(rip)}</span></button>${spot.map(li).join('')}</div></section>`+
+   `<p class="sec-title">Entrate spot</p><section class="card tight"><div class="list"><button class="item" data-act="editriporto"><span class="badge in">A.P.</span><span class="grow"><span class="t">Riporto dall'anno precedente</span><span class="s">${y.riportoAuto?`Avanzo di Dicembre ${S.anno-1}${y.riportoAvanzo<0?' negativo: non riportato':''} · automatico`:'Inserito a mano · conta solo a Gennaio'}${y.riportoIncl?'':' · si somma dal 1° gennaio'}</span></span><span class="amt">${eur(rip)}</span></button>${spot.map(li).join('')}</div></section>`+
    `<p class="sec-title">Storni e resi</p><section class="card tight"><div class="list">${resi.map(li).join('')||'<p class="empty">Nessuno storno o reso. Riducono la spesa della loro categoria.</p>'}</div></section>`;
 }
 
@@ -1579,9 +1583,9 @@ function sheetStip(m){
   });
 }
 function sheetRiporto(){
-  {const yy=Y();if(yy.riportoAuto){openSheet('Riporto '+S.anno,`<p style="margin:0">Il riporto di Gennaio ${S.anno} è calcolato in automatico: è l'avanzo cumulato di Dicembre ${S.anno-1} (${sgn(yy.riportoAvanzo)}), riportato solo se positivo. Si aggiorna da solo se cambi spese o netti del ${S.anno-1}.</p><div class="actions" style="margin-top:14px"><button class="pill-btn" data-x>Ho capito</button></div>`,(el,close)=>{el.querySelector('[data-x]').onclick=close},{compact:true});return}}
+  {const yy=Y();if(yy.riportoAuto){openSheet('Riporto '+S.anno,`<p style="margin:0">Il riporto di Gennaio ${S.anno} è calcolato in automatico: è l'avanzo cumulato di Dicembre ${S.anno-1} (${sgn(yy.riportoAvanzo)}), riportato solo se positivo. Si aggiorna da solo se cambi spese o netti del ${S.anno-1}.${yy.riportoIncl?' È già sommato alla disponibilità di Gennaio.':' Fino al 1° gennaio '+S.anno+' resta una stima a parte: saldo, avanzo cumulato e fine anno '+S.anno+' non lo contano ancora.'}</p><div class="actions" style="margin-top:14px"><button class="pill-btn" data-x>Ho capito</button></div>`,(el,close)=>{el.querySelector('[data-x]').onclick=close},{compact:true});return}}
   const v=+((cfg().riporti||{})[S.anno]||0);
-  openSheet('Riporto '+S.anno,`<form id="f-r" novalidate style="display:flex;flex-direction:column;gap:14px"><div class="field"><label for="r-v">Riporto dall'anno precedente (€)</label><input id="r-v" class="big num" inputmode="decimal" value="${inp(v)}"></div><p class="note">Si somma alla disponibilità di Gennaio. Negativo se riporti un disavanzo.</p><div class="actions"><button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
+  openSheet('Riporto '+S.anno,`<form id="f-r" novalidate style="display:flex;flex-direction:column;gap:14px"><div class="field"><label for="r-v">Riporto dall'anno precedente (€)</label><input id="r-v" class="big num" inputmode="decimal" value="${inp(v)}"></div><p class="note">Si somma alla disponibilità di Gennaio dal 1° gennaio ${S.anno}. Negativo se riporti un disavanzo.</p><div class="actions"><button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
     el.querySelector('#f-r').onsubmit=async e=>{e.preventDefault();const n=num(el.querySelector('#r-v').value);if(isNaN(n)){toast('Importo non valido');return}const c=JSON.parse(JSON.stringify(cfg()));c.riporti=c.riporti||{};c.riporti[String(S.anno)]=r2(n);await saveConfig(c);close();toast('Riporto: '+eur(n))};
   });
 }
