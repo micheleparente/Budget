@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const leggi = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8').split('if(typeof module')[0];
 const C = {}; vm.createContext(C);
-vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,estrattoAltro,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
+vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,estrattoAltro,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
 const imp12 = v => Array(12).fill(v), solo = (m, v) => imp12(null).map((x, i) => i === m - 1 ? v : x);
 const oggi = new Date(2027, 0, 5, 10);
 const base = (e = {}) => Object.assign({ config: { categorie: [{ id: 'b', nome: 'B', tipo: 'variabile', ordine: 1 }, { id: 'sim', nome: 'Sim', tipo: 'simulazione', ordine: 2 }], riporti: {} }, movimenti: [], previsioni: [], stipendi: [], cassa: [] }, e);
@@ -100,4 +100,18 @@ test('testi salvati nel foglio: andata e ritorno', () => {
   assert.equal(C.scriviPiano(C.leggiPiano('2027-01-10=56.33|2027-02-10=56.33')), '2027-01-10=56.33|2027-02-10=56.33');
   assert.equal(C.scriviPiano(C.leggiPiano('2027-01-10=tot')), '2027-01-10=tot');
   assert.equal(C.scriviUscite(C.leggiUscite('6=2027-06-28|1=2027-01-11')), '1=2027-01-11|6=2027-06-28');
+});
+
+test('in forse: spese con la carta dal 25 a fine mese, con addebito minimo e massimo', () => {
+  const k = { esce: 'Fineco Credit' }, dic = new Date(2026, 11, 29);
+  const D = base({ movimenti: [spesa('2026-11-29', 16, k), spesa('2026-12-23', 10, k), spesa('2026-12-27', 28.89, k), spesa('2026-12-30', 5, k)] });
+  const f = () => C.flussiCassa(D, oggi), forse = o => f().filter(x => C.inForse(D, x, o)).map(x => x.acq);
+  eq(forse(dic), ['2026-12-27', '2026-12-30']); // il 29/11 è già deciso: l'estratto di Novembre è passato
+  eq(C.estrattoForbice(D, f(), '2027-01', dic), { min: 26, max: 59.89, n: 2 });
+  eq(C.estrattoForbice(D, f(), '2027-02', dic), { min: 0, max: 33.89, n: 2 });
+  D.movimenti[2].uscita = '2027-01-10=tot'; // Michele: è contabilizzata, stesso addebito
+  eq(forse(dic), ['2026-12-30']);
+  eq(C.estrattoForbice(D, f(), '2027-01', dic), { min: 54.89, max: 59.89, n: 1 });
+  D.cassa.push({ id: 'estratto-2027-01', tipo: 'estratto', data: '2027-01-10', importo: 54.89 });
+  eq(forse(new Date(2027, 0, 10)), []); // confermato l'estratto, niente più dubbi
 });

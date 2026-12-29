@@ -104,11 +104,13 @@ async function scenario(browser, sc) {
   }
 
   if (sc.interact) {
+    // il modulo mette il cursore sull'importo dopo 60 ms: aspetto, altrimenti il robot scrive nel campo sbagliato
+    const fuoco = q => page.waitForFunction(q => document.activeElement === document.querySelector(q), q);
     await page.evaluate(() => { S.anno = new Date().getFullYear(); S.mese = new Date().getMonth() + 1; location.hash = '#home'; });
     await page.waitForTimeout(100);
     const prima = await page.evaluate(() => computeYear(S.D, S.anno, today()).mesi[S.mese - 1].spese);
     // nuova uscita dal "+"
-    await page.click('#fab');
+    await page.click('#fab'); await fuoco('#a-imp');
     await page.waitForSelector('#f-add');
     await page.fill('#a-imp', '45,50');
     await page.selectOption('#a-cat', 'benz');
@@ -154,14 +156,14 @@ async function scenario(browser, sc) {
     const saldo = c => page.evaluate(c => saldoAl(S.D, flussi(), c, piuGiorni(isoToday(), 0)), c);
     if (await saldo('Fineco') !== 1450) fail(sc.name, `saldo Fineco ${await saldo('Fineco')} invece di 1450`);
     const primaBud = await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi));
-    await page.click('.lq-act [data-act=lqspost]');
+    await page.click('.lq-act [data-act=lqspost]'); await fuoco('#sp-i');
     await page.fill('#sp-i', '50'); await page.click('[data-da="Fineco Credit"]'); await page.click('[data-a="Revolut"]');
     await page.click('#f-sp button[type=submit]');
     await page.waitForTimeout(900);
     const carta0 = await page.evaluate(() => cartaAl(flussi(), isoToday()));
     if (!(carta0 >= 50)) fail(sc.name, 'la ricarica con Fineco Credit non risulta da addebitare');
     if (primaBud !== await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi))) fail(sc.name, 'saldi e spostamenti hanno cambiato il budget');
-    await page.click('#fab');
+    await page.click('#fab'); await fuoco('#a-imp');
     await page.fill('#a-imp', '90'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova rate');
     await page.click('#a-cassa .lq-sum'); await page.click('#a-cassa [data-esce="Fineco Credit"]'); await page.selectOption('#c-n', '3');
     if (await page.locator('#a-cassa .pr-d').count() !== 3) fail(sc.name, 'rate vere: non compaiono 3 righe');
@@ -170,7 +172,7 @@ async function scenario(browser, sc) {
     const rate = posts.flat().find(o => o.col === 'movimenti' && o.data && o.data.descrizione === 'Prova rate');
     if (!rate || rate.data.esce !== 'Fineco Credit' || String(rate.data.uscita).split('|').length !== 3) fail(sc.name, 'rate vere non salvate: ' + JSON.stringify(rate && rate.data));
     // il + per Revolut "ricaricato apposta": spesa e spostamento insieme
-    await page.click('#fab');
+    await page.click('#fab'); await fuoco('#a-imp');
     await page.fill('#a-imp', '40'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova Revolut');
     await page.click('#a-cassa .lq-sum'); await page.click('#a-cassa [data-esce="Revolut"]'); await page.click('#a-cassa [data-ric="Fineco Debit"]');
     await page.click('#f-add button[type=submit]');
@@ -185,6 +187,16 @@ async function scenario(browser, sc) {
     await page.waitForTimeout(900);
     const dopoR = data.movimenti.find(x => x.descrizione === 'Prova rate');
     if (dopoR.uscita === rate.data.uscita) fail(sc.name, 'estratto: la spesa tolta non ha cambiato data');
+    // in forse: spesa del 27 del mese con la carta, la fisso all'addebito dopo
+    const am27 = await page.evaluate(async () => { const d = isoToday().slice(0, 7) + '-27'; await put('movimenti/forse1', { anno: +d.slice(0, 4), mese: +d.slice(5, 7), data: d, tipo: 'spesa', categoria: 'svago', descrizione: 'Prova forse', importo: 33, metodo: 'Credit', esce: 'Fineco Credit' }); const am = addebitoCarta(d).slice(0, 7); apriEstratto(am); return am; });
+    await page.waitForTimeout(700);
+    await check('estratto con spesa in forse');
+    if (!(await page.locator('.lq-ck', { hasText: 'IN FORSE' }).count())) fail(sc.name, 'manca l\'etichetta "in forse"');
+    await page.locator('.lq-ck', { hasText: 'Prova forse' }).first().click();
+    await page.click('.sheet [data-r=due]');
+    await page.waitForTimeout(700);
+    const fz = data.movimenti.find(x => x.id === 'forse1');
+    if (!fz.uscita || fz.uscita.slice(0, 7) <= am27) fail(sc.name, 'in forse: la scelta non è stata salvata: ' + fz.uscita);
     // moduli esistenti con il nuovo riquadro
     for (const f of ["sheetMov(S.D.movimenti.find(x=>x.tipo==='spesa'&&!x.gruppo).id)", "sheetGruppo(S.D.movimenti.find(x=>x.gruppo).gruppo)", "sheetPrev(S.D.previsioni[0].id)", "sheetFlusso(flussi().find(o=>o.tipo==='ist').k)"]) {
       await page.evaluate(f => { if (sheetClose) sheetClose(); (0, eval)(f); }, f);

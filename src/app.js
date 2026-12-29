@@ -1137,7 +1137,7 @@ document.addEventListener('click',async e=>{
     case 'lqsaldi':sheetSaldi();break;
     case 'lqcarta':apriEstratto(k);break;
     case 'estmese':apriEstratto(piuMesi(S.est.am+'-10',+k).slice(0,7));break;
-    case 'estsel':{const r=estCalc().righe.find(x=>x.o.k===k);if(r){S.est.sel[k]=!r.on;render()}break}
+    case 'estsel':{const r=estCalc().righe.find(x=>x.o.k===k);if(r){const f=estrattoConfermato(S.D,S.est.am)?null:inForse(S.D,r.o,today());if(f){sheetForse(r.o,f);break}S.est.sel[k]=!r.on;render()}break}
     case 'estok':estSalva();break;
     case 'estannulla':del('movimenti/estratto-'+S.est.am);toast('Estratto riaperto');break;
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
