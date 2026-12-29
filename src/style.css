@@ -439,13 +439,17 @@ body{height:100%;overflow:hidden;background:var(--bg)}
 .lq-ck.off .ck{background:none;border-color:var(--var)}
 .lq-ck.off .t,.lq-ck.off .amt{color:var(--sub)}
 .pill-btn:disabled{opacity:.45}
-.lq-cs{background:var(--soft);border-radius:var(--r-sm);padding:2px 14px}
-.lq-sum{width:100%;min-height:52px;background:none;border:0;padding:6px 0;display:flex;align-items:center;gap:10px;text-align:left;font-size:14px}
-.lq-sum .grow{flex:1;min-width:0}
-.lq-sum small{display:block;font-size:12px;font-weight:600;color:var(--sub)}
-.lq-sum .lk{font-weight:700;font-size:13px;text-decoration:underline;flex:none}
-.lq-body{display:flex;flex-direction:column;gap:12px;padding:6px 0 14px}
-.lq-body .catpick button{padding:0 12px}
+/* moduli: riquadri Budget e Cassa */
+.mc{background:var(--soft);border-radius:18px;padding:16px 14px;display:flex;flex-direction:column;gap:14px}
+.mc-h{display:flex;align-items:center;gap:10px}
+.mc-h strong{display:block;font-size:18px;font-weight:800;letter-spacing:-.3px;line-height:1.2}
+.mc-h small{display:block;font-size:13px;font-weight:600;color:var(--sub)}
+.mc-n{width:30px;height:30px;border-radius:15px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--ink);color:var(--bg);font-size:15px;font-weight:800}
+.mc .catpick button{padding:0 12px}
+.mc .seg{background:var(--line)}
+.mc .seg button{font-size:13.5px;padding:0 2px}
+.mc .b-add{align-self:flex-start}
+.mc [hidden]{display:none!important}
 .lq-pr{display:grid;grid-template-columns:1.25fr 1fr 40px;gap:8px;align-items:center;margin-bottom:8px}
 .lq-pr input{height:46px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;min-width:0;width:100%;-webkit-appearance:none;appearance:none}
 
@@ -470,7 +474,7 @@ button,a[href]{transition:scale .16s cubic-bezier(.2,.8,.2,1)}
 .prs:is(.pill-btn:not(.soft,.danger),.fab)::after,.prs[aria-pressed="true"]::after,.prs-out:is(.pill-btn:not(.soft,.danger),.fab)::after{opacity:.26}
 .tabs .fab{position:relative}
 /* righe: si illumina tutta la riga, un po' oltre il testo */
-.prs:is(.item,.krow,.catrow,.netrow,.lq-sum)::after,.prs-out:is(.item,.krow,.catrow,.netrow,.lq-sum)::after{inset:0 -12px;border-radius:14px}
+.prs:is(.item,.krow,.catrow,.netrow)::after,.prs-out:is(.item,.krow,.catrow,.netrow)::after{inset:0 -12px;border-radius:14px}
 .prs:is(.link,.an-reset)::after,.prs-out:is(.link,.an-reset)::after{inset:0 -8px}
 .prs::after{z-index:1}
 /* azioni rapide della Home: si accende il cerchio */

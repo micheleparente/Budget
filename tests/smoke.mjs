@@ -231,16 +231,42 @@ async function scenario(browser, sc) {
     if (primaBud !== await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi))) fail(sc.name, 'saldi e spostamenti hanno cambiato il budget');
     await page.click('#fab'); await fuoco('#a-imp');
     await page.fill('#a-imp', '90'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova rate');
-    await page.click('#a-cassa .lq-sum'); await page.click('#a-cassa [data-esce="Fineco Credit"]'); await page.selectOption('#c-n', '3');
+    await page.click('#a-cassa [data-esce="Fineco Credit"]'); await page.click('#a-cassa [data-come=rate]'); await page.selectOption('#c-n', '3');
     if (await page.locator('#a-cassa .pr-d').count() !== 3) fail(sc.name, 'rate vere: non compaiono 3 righe');
     await page.click('#f-add button[type=submit]');
     await page.waitForTimeout(900);
     const rate = posts.flat().find(o => o.col === 'movimenti' && o.data && o.data.descrizione === 'Prova rate');
     if (!rate || rate.data.esce !== 'Fineco Credit' || String(rate.data.uscita).split('|').length !== 3) fail(sc.name, 'rate vere non salvate: ' + JSON.stringify(rate && rate.data));
+    // v91: Budget e Cassa separati, ognuno con le sue date
+    const trova = d => data.movimenti.filter(x => x.descrizione === d);
+    await page.click('#fab'); await fuoco('#a-imp');
+    await page.fill('#a-imp', '590'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova separati');
+    await page.fill('#a-data', `${Y + 1}-01-12`); await page.dispatchEvent('#a-data', 'change');
+    if (await page.inputValue('#b-d') !== `${Y + 1}-01-12`) fail(sc.name, 'la data nel budget non segue la data della spesa');
+    await page.fill('#b-d', `${Y + 1}-02-20`); await page.dispatchEvent('#b-d', 'change');
+    if (await page.inputValue('#c-d') === `${Y + 1}-02-20`) fail(sc.name, 'la data nel budget ha cambiato la cassa');
+    await page.click('#a-cassa [data-esce="Fineco Debit"]'); await page.click('#a-cassa [data-come=rate]');
+    if (await page.inputValue('#b-d') !== `${Y + 1}-02-20`) fail(sc.name, 'le rate della cassa hanno cambiato il budget');
+    await page.click('#f-add button[type=submit]'); await page.waitForTimeout(900);
+    let sp = trova('Prova separati');
+    if (sp.length !== 1 || sp[0].addebito !== `${Y + 1}-02-20` || sp[0].mese !== 2 || sp[0].anno !== Y + 1 || sp[0].data !== `${Y + 1}-01-12` || sp[0].uscita !== `${Y + 1}-01-12=196.67|${Y + 1}-02-12=196.67|${Y + 1}-03-12=196.66`) fail(sc.name, 'budget e cassa separati: salvato ' + JSON.stringify(sp));
+    // la modifico: ripartita nel budget su 2 date scelte da me, la cassa resta uguale
+    await page.evaluate(id => sheetMov(id), sp[0].id); await page.waitForTimeout(300);
+    await page.click('#m-bud [data-rip=cu]'); await page.fill('#m-bud .pr-d >> nth=1', `${Y + 1}-05-07`); await page.dispatchEvent('#m-bud .pr-d >> nth=1', 'change');
+    await page.click('#f-m button[type=submit]'); await page.waitForTimeout(900);
+    sp = trova('Prova separati');
+    if (sp.length !== 2 || sp.map(x => x.addebito).sort().join() !== `${Y + 1}-02-20,${Y + 1}-05-07` || sp.some(x => String(x.uscita).split('|').length !== 3) || Math.abs(sp.reduce((a, x) => a + x.importo, 0) - 590) > 0.001) fail(sc.name, 'ripartizione dopo: ' + JSON.stringify(sp));
+    const usc = await page.evaluate(() => flussi().filter(o => o.t === 'Prova separati').map(o => o.data + o.importo).join());
+    if (usc !== `${Y + 1}-01-12-196.67,${Y + 1}-02-12-196.67,${Y + 1}-03-12-196.66`) fail(sc.name, 'cassa cambiata dalla ripartizione: ' + usc);
+    // foglio delle ripartite: aprirlo e salvarlo senza toccare nulla non cambia i dati
+    const primaSp = JSON.stringify(sp);
+    await page.evaluate(g => sheetGruppo(g), sp[0].gruppo); await page.waitForTimeout(300);
+    await page.click('#f-g button[type=submit]'); await page.waitForTimeout(900);
+    if (JSON.stringify(trova('Prova separati').map(x => [x.id, x.addebito, x.importo, x.uscita, x.metodo, x.esce])) !== JSON.stringify(JSON.parse(primaSp).map(x => [x.id, x.addebito, x.importo, x.uscita, x.metodo, x.esce]))) fail(sc.name, 'salvare una ripartita senza modifiche cambia i dati');
     // il + per Revolut "ricaricato apposta": spesa e spostamento insieme
     await page.click('#fab'); await fuoco('#a-imp');
     await page.fill('#a-imp', '40'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova Revolut');
-    await page.click('#a-cassa .lq-sum'); await page.click('#a-cassa [data-esce="Revolut"]'); await page.click('#a-cassa [data-ric="Fineco Debit"]');
+    await page.click('#a-cassa [data-esce="Revolut"]'); await page.click('#a-cassa [data-ric="Fineco Debit"]');
     await page.click('#f-add button[type=submit]');
     await page.waitForTimeout(900);
     if (!data.movimenti.some(x => x.tipo === 'spostamento' && x.importo === 40 && x.verso === 'Revolut')) fail(sc.name, 'ricarica apposta: manca lo spostamento');

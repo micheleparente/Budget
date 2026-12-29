@@ -17,7 +17,7 @@ function rawToD(raw){
   const categorie=catAll.filter(c=>st(c.tipo)!=='entrata').map(c=>({id:st(c.id),nome:st(c.nome),tipo:st(c.tipo)||'variabile',ordine:nz(c.ordine)||0,dal:nz(c.dal),al:nz(c.al),noprev:c.noprev===true||String(c.noprev).toUpperCase()==='TRUE'}));
   const metodi=(raw.metodi||[]).map(m=>st(m.nome)).filter(Boolean);
   const riporti={};(raw.riporti||[]).forEach(r=>{if(r.anno!=null)riporti[String(nz(r.anno))]=nz(r.importo)||0});
-  const tutti=(raw.movimenti||[]).filter(x=>x.id).map(x=>{const o={id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),data:x.data?st(x.data):null,tipo:st(x.tipo),categoria:x.categoria?st(x.categoria):null,descrizione:st(x.descrizione),importo:nz(x.importo)||0,metodo:x.metodo?st(x.metodo):null,esce:x.esce?st(x.esce):null,uscita:x.uscita?st(x.uscita):null,verso:x.verso?st(x.verso):null};
+  const tutti=(raw.movimenti||[]).filter(x=>x.id).map(x=>{const o={id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),data:x.data?st(x.data):null,tipo:st(x.tipo),categoria:x.categoria?st(x.categoria):null,descrizione:st(x.descrizione),importo:nz(x.importo)||0,metodo:x.metodo?st(x.metodo):null,esce:x.esce?st(x.esce):null,uscita:x.uscita?st(x.uscita):null,verso:x.verso?st(x.verso):null,addebito:isoData(x.addebito)};
     if(x.gruppo){o.gruppo=st(x.gruppo);o.quota=st(x.quota);o.totale=nz(x.totale)}return o});
   // saldi, spostamenti ed estratti conto stanno nello stesso foglio ma non sono movimenti di budget
   const movimenti=tutti.filter(x=>!TC_.includes(x.tipo)),cassa=tutti.filter(x=>TC_.includes(x.tipo)).map(x=>Object.assign(x,{data:isoData(x.data)}));
@@ -28,7 +28,7 @@ function rawToD(raw){
 }
 function prevToRow(d){const r={anno:d.anno,categoria:d.categoria,descrizione:d.descrizione,tipo:d.tipo,giorno:d.giorno??null,metodo:d.metodo??null,scadenza:!!d.scadenza,serie:d.serie??null,freq:d.freq??null,rate:!!d.rate,origine:d.origine??null,esce:d.esce??null,feriale:!!d.feriale,uscite:d.uscite??null,cassa:d.cassa??null};
   MB_.forEach((m,i)=>{r[m]=d.importi?d.importi[i]:null;const e=d.effettivi&&d.effettivi[String(i+1)];r['Eff '+m]=e==null?null:e});return r}
-function movToRow(d){return {anno:d.anno,mese:d.mese,data:d.data||null,tipo:d.tipo,categoria:d.categoria||null,descrizione:d.descrizione||'',importo:d.importo,metodo:d.metodo||null,gruppo:d.gruppo||null,quota:d.quota||null,totale:d.totale??null,esce:d.esce||null,uscita:d.uscita||null,verso:d.verso||null}}
+function movToRow(d){return {anno:d.anno,mese:d.mese,data:d.data||null,tipo:d.tipo,categoria:d.categoria||null,descrizione:d.descrizione||'',importo:d.importo,metodo:d.metodo||null,gruppo:d.gruppo||null,quota:d.quota||null,totale:d.totale??null,esce:d.esce||null,uscita:d.uscita||null,verso:d.verso||null,addebito:d.addebito||null}}
 function configOps(c){return [
   {op:'replace',col:'categorie',rows:(c.categorie||[]).map(x=>({id:x.id,nome:x.nome,tipo:x.tipo,ordine:x.ordine,dal:x.dal??null,al:x.al??null,noprev:!!x.noprev})).concat((c.entrate||[]).map(x=>({id:x.id,nome:x.nome,tipo:'entrata',ordine:x.ordine,dal:null,al:null})))},
   {op:'replace',col:'metodi',rows:(c.metodi&&c.metodi.length?c.metodi:METODI_DEF).map(n=>({nome:n}))},

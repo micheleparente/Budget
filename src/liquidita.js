@@ -159,38 +159,47 @@ function ricordaEsce(met,f){if(metDiretto(met))return;try{const m=memEsce();m[me
 function pianoRighe(box,l,cb){box.innerHTML=l.map((r,i)=>`<div class="lq-pr"><input type="date" data-i="${i}" class="pr-d" aria-label="Data del pagamento ${i+1}" value="${r.data||''}"><input data-i="${i}" class="pr-v num" inputmode="decimal" placeholder="0,00" aria-label="Importo del pagamento ${i+1}" value="${r.v==null?'':typeof r.v==='string'?esc(r.v):inp(r.v)}"><button type="button" class="ghost pr-x" data-i="${i}" aria-label="Togli il pagamento ${i+1}">${ICON.close}</button></div>`).join('');
   box.querySelectorAll('.pr-d').forEach(x=>x.onchange=()=>{l[+x.dataset.i].data=x.value;cb()});box.querySelectorAll('.pr-v').forEach(x=>x.oninput=()=>{l[+x.dataset.i].v=x.value;cb()});box.querySelectorAll('.pr-x').forEach(x=>x.onclick=()=>{l.splice(+x.dataset.i,1);pianoRighe(box,l,cb);cb()})}
 const pianoNum=l=>l.map(r=>({data:r.data,v:typeof r.v==='string'?num(r.v):r.v}));
-// o: {tipo():'spesa'|'reso'|'spot'|'prevista', metodo(), data(), tot(), init:{esce,uscita,feriale}, nuovo}
+// intestazione dei due riquadri dei moduli: Budget e Cassa sono indipendenti, nessuno dei due cambia l'altro
+const mcTesta=(n,t,d)=>`<div class="mc-h"><span class="mc-n" aria-hidden="true">${n}</span><span><strong>${t}</strong><small>${d}</small></span></div>`;
+// riquadro CASSA. o: {tipo():'spesa'|'reso'|'spot'|'prevista', data(), tot(), init:{metodo,esce,uscita,feriale}, nuovo}
+// il metodo di pagamento si ricava da qui: "Pagato tramite" (es. PayPal) se scelto, altrimenti il conto
 function cassaBox(box,o){
-  const I=o.init||{};let esce=I.esce||null,aperto=false,ric='No',l0=leggiPiano(I.uscita),righe=l0.length>1?l0.map(x=>({data:x.data,v:x.v})):null,man=l0.length===1?l0[0].data:null,man0=man,fer=!!I.feriale;
-  const auto=()=>{const m=o.metodo()||'',k=memEsce()[m];return FONTI.includes(k)?k:fonteDa(null,m)};
-  const f=()=>esce||auto(),sp=()=>o.tipo()==='spesa',prv=()=>o.tipo()==='prevista';
-  const base=()=>{const d=okIso(o.data())?o.data():isoToday();return f()===CARTA&&o.tipo()!=='spot'?addebitoLibero(S.D,d):d};
-  box.innerHTML=`<div class="lq-cs"><button type="button" class="lq-sum" aria-expanded="false"><span class="grow"></span><span class="lk">Modifica</span></button><div class="lq-body" hidden>
-   <div class="catpick" role="group" aria-label="Conto">${FONTI.map(x=>`<button type="button" data-esce="${x}">${x}</button>`).join('')}</div>
+  const I=o.init||{},lm=lastMet()||metodi()[0],mt=o.nuovo?lm:I.metodo;
+  let tram=mt&&!metDiretto(mt)?mt:null,fonte=o.nuovo?(tram&&FONTI.includes(memEsce()[tram])?memEsce()[tram]:fonteDa(null,mt)):I.esce||fonteDa(null,I.metodo),tocco=!!o.nuovo,ric='No';
+  const l0=leggiPiano(I.uscita);let righe=l0.length>1?l0.map(x=>({data:x.data,v:x.v})):null,man=l0.length===1?l0[0].data:null;const man0=man,fer=!!I.feriale;
+  const vie=[...new Set(metodi().filter(m=>!metDiretto(m)).concat(tram||[]))];
+  const metodo=()=>!tocco?I.metodo||null:tram||metodi().find(m=>metDiretto(m)&&fonteDa(null,m)===fonte)||fonte;
+  const sp=()=>o.tipo()==='spesa',prv=()=>o.tipo()==='prevista';
+  const base=()=>{const d=okIso(o.data())?o.data():isoToday();return fonte===CARTA&&o.tipo()!=='spot'?addebitoLibero(S.D,d):d};
+  box.innerHTML=`<section class="mc" aria-label="Cassa">${mcTesta(2,'Cassa','')}
+   <div class="field"><label class="c-cl"></label><div class="catpick" role="group" aria-label="Conto">${FONTI.map(x=>`<button type="button" data-esce="${x}">${x}</button>`).join('')}</div></div>
+   <div class="field c-via" ${vie.length?'':'hidden'}><label>Pagato tramite</label><div class="catpick" role="group" aria-label="Pagato tramite"><button type="button" data-via="">Nessuno</button>${vie.map(m=>`<button type="button" data-via="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
    <div class="field c-ric"><label>Ricaricato apposta da</label><div class="seg" role="group" aria-label="Ricaricato apposta da"><button type="button" data-ric="No">No</button><button type="button" data-ric="Fineco Debit">Debit</button><button type="button" data-ric="Fineco Credit">Credit</button></div></div>
-   <div class="field c-rate"><label for="c-n">Come esce</label><select id="c-n"><option value="1">Tutto insieme</option>${Array.from({length:23},(_,i)=>`<option value="${i+2}">A rate vere: ${i+2}</option>`).join('')}</select></div>
+   <div class="seg c-come" role="group" aria-label="Come esce dal conto"><button type="button" data-come="uno">Tutto insieme</button><button type="button" data-come="rate">A rate</button></div>
    <div class="field c-data"><label for="c-d" class="c-dl"></label><input id="c-d" type="date"></div>
-   <div class="c-righe"></div><p class="note c-err"></p>${ferSwitch('c-fer',fer)}</div></div>`;
+   <div class="field c-rate"><label for="c-n">Numero di rate</label><select id="c-n">${Array.from({length:23},(_,i)=>`<option value="${i+2}">${i+2} rate</option>`).join('')}</select></div>
+   <div class="c-righe"></div>${ferSwitch('c-fer',fer)}<p class="note c-err"></p></section>`;
   const $=q=>box.querySelector(q);swClick($('#c-fer'));
-  const calc=()=>{const fo=f(),noc=!contoDi(fo);if(prv())return {ok:true,esce:fo,feriale:swOn($('#c-fer')),uscita:null,ric:null};
-    if(noc)return {ok:true,esce:fo,uscita:null,ric:null};
-    if(righe){const l=pianoNum(righe),t=o.tot()||0;if(l.some(r=>!okIso(r.data)||!(r.v>0)))return {ok:false,err:'Scegli data e importo di ogni rata'};const d=r2(t-l.reduce((a,r)=>a+r.v,0));if(Math.abs(d)>0.004)return {ok:false,err:d>0?`Mancano ${eur(d)} nelle rate`:`Hai messo ${eur(-d)} in più nelle rate`};l.sort((a,b)=>a.data.localeCompare(b.data));return {ok:true,esce:fo,uscita:scriviPiano(l),ric:null}}
-    return {ok:true,esce:fo,uscita:man&&(man!==base()||man===man0)?man+'=tot':null,ric:o.nuovo&&sp()&&['Revolut','BBVA'].includes(fo)&&ric!=='No'?ric:null}};
-  const draw=(tutto)=>{const fo=f(),conto=contoDi(fo),en=!['spesa','prevista'].includes(o.tipo()),R=calc();
-    box.querySelectorAll('[data-esce]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.esce===fo));box.querySelectorAll('[data-ric]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ric===ric));
-    $('.c-ric').hidden=!(o.nuovo&&sp()&&['Revolut','BBVA'].includes(fo));$('.c-rate').hidden=!sp()||!conto;$('.c-data').hidden=prv()||!conto||!!righe;$('.c-dl').textContent=en?'Entra il':'Esce il';$('#c-fer').parentElement.hidden=!prv()||!conto;
-    $('#c-n').value=righe?String(Math.min(24,Math.max(2,righe.length))):'1';$('#c-d').value=man||base();
-    if(tutto!==false){$('.c-righe').innerHTML='';if(righe&&sp()&&conto)pianoRighe($('.c-righe'),righe,()=>draw(false))}
-    $('.c-err').textContent=R.ok?'':R.err;$('.c-err').hidden=R.ok;
-    const quando=!conto?(fo==='AMEX'?'si paga con la rata AmEx':'non tocca i conti'):prv()?(fo===CARTA?`addebito il ${ADD_CARTA} del mese dopo`:'nel giorno di addebito'):righe?`in ${righe.length} rate`:'il '+giornoMese(man||base());
-    $('.lq-sum .grow').innerHTML=`<small>${en?'Entra su':'Esce da'}</small><strong>${esc(fo)}</strong> ${esc(quando)}`;
-    $('.lq-body').hidden=!aperto;$('.lq-sum').setAttribute('aria-expanded',aperto);$('.lk').textContent=aperto?'Chiudi':'Modifica'};
-  $('.lq-sum').onclick=()=>{aperto=!aperto;draw()};
-  box.querySelectorAll('[data-esce]').forEach(b=>b.onclick=()=>{esce=b.dataset.esce;man=null;if(righe)rate(righe.length);draw()});
-  box.querySelectorAll('[data-ric]').forEach(b=>b.onclick=()=>{ric=b.dataset.ric;draw()});
+  const calc=()=>{const noc=!contoDi(fonte),m=metodo();if(prv())return {ok:true,metodo:m,esce:fonte,feriale:swOn($('#c-fer')),uscita:null,ric:null};
+    if(noc)return {ok:true,metodo:m,esce:fonte,uscita:null,ric:null};
+    if(righe&&sp()){const l=pianoNum(righe),t=o.tot()||0;if(l.some(r=>!okIso(r.data)||!(r.v>0)))return {ok:false,err:'Cassa: scegli data e importo di ogni rata'};const d=r2(t-l.reduce((a,r)=>a+r.v,0));if(Math.abs(d)>0.004)return {ok:false,err:d>0?`Cassa: mancano ${eur(d)} nelle rate`:`Cassa: ${eur(-d)} in più nelle rate`};l.sort((a,b)=>a.data.localeCompare(b.data));return {ok:true,metodo:m,esce:fonte,uscita:scriviPiano(l),ric:null}}
+    return {ok:true,metodo:m,esce:fonte,uscita:man&&(man!==base()||man===man0)?man+'=tot':null,ric:o.nuovo&&sp()&&['Revolut','BBVA'].includes(fonte)&&ric!=='No'?ric:null}};
+  const draw=(tutto)=>{const conto=contoDi(fonte),en=!['spesa','prevista'].includes(o.tipo()),R=calc(),rt=!!righe&&sp()&&!!conto;
+    box.querySelectorAll('[data-esce]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.esce===fonte));box.querySelectorAll('[data-ric]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ric===ric));
+    box.querySelectorAll('[data-via]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.via===(tram||'')));box.querySelectorAll('[data-come]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.come==='rate')===!!righe));
+    $('.mc-h small').textContent=en?'Quando i soldi entrano sul conto':'Quando i soldi escono dal conto';$('.c-cl').textContent=en?'Entra su':'Esce da';
+    $('.c-ric').hidden=!(o.nuovo&&sp()&&['Revolut','BBVA'].includes(fonte)&&!righe);$('.c-come').hidden=!sp()||!conto;$('.c-rate').hidden=!rt;$('.c-data').hidden=prv()||!conto||rt;$('.c-dl').textContent=en?'Entra il':fonte===CARTA?'Addebito della carta il':'Esce il';$('#c-fer').parentElement.hidden=!prv()||!conto;
+    if(righe)$('#c-n').value=String(Math.min(24,Math.max(2,righe.length)));$('#c-d').value=man||base();
+    if(tutto!==false){$('.c-righe').innerHTML='';if(rt)pianoRighe($('.c-righe'),righe,()=>draw(false))}
+    const nota=!R.ok?R.err:!conto?(fonte==='AMEX'?'Si paga con la rata AmEx: qui non esce nulla.':'Non tocca i conti.'):prv()?(fonte===CARTA?`Addebito il ${ADD_CARTA} del mese dopo.`:'Esce nel giorno di addebito.'):'';
+    $('.c-err').textContent=nota;$('.c-err').hidden=!nota};
   const rate=n=>{const q=dividi(o.tot()||0,n);righe=q.map((v,i)=>({data:piuMesi(base(),i),v:v||null}))};
-  $('#c-n').onchange=e=>{const n=+e.target.value;if(n===1)righe=null;else rate(n);man=null;draw()};
+  box.querySelectorAll('[data-esce]').forEach(b=>b.onclick=()=>{fonte=b.dataset.esce;tocco=true;man=null;if(righe)rate(righe.length);draw()});
+  box.querySelectorAll('[data-via]').forEach(b=>b.onclick=()=>{tram=b.dataset.via||null;tocco=true;draw()});
+  box.querySelectorAll('[data-ric]').forEach(b=>b.onclick=()=>{ric=b.dataset.ric;draw()});
+  box.querySelectorAll('[data-come]').forEach(b=>b.onclick=()=>{if(b.dataset.come==='uno')righe=null;else if(!righe)rate(3);man=null;draw()});
+  $('#c-n').onchange=e=>{rate(+e.target.value);draw()};
   $('#c-d').onchange=e=>{man=e.target.value||null;draw()};
   draw();
-  return {get:calc,refresh:()=>draw(),data:()=>{man=null;draw()},apri:()=>{aperto=true;draw()},metodo:()=>{if(o.nuovo){esce=null;man=null;if(!metDiretto(o.metodo())&&!memEsce()[o.metodo()||''])aperto=true}draw()},importo:()=>{if(righe&&o.nuovo)rate(righe.length);draw()}};
+  return {get:calc,refresh:()=>draw(),data:()=>{man=null;if(righe&&o.nuovo)rate(righe.length);draw()},apri:()=>box.scrollIntoView({block:'center'}),importo:()=>{if(righe&&o.nuovo)rate(righe.length);draw()}};
 }
