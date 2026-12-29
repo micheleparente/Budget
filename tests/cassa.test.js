@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const leggi = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8').split('if(typeof module')[0];
 const C = {}; vm.createContext(C);
-vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,estrattoAltro,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
+vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,addebitoLibero,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
 const imp12 = v => Array(12).fill(v), solo = (m, v) => imp12(null).map((x, i) => i === m - 1 ? v : x);
 const oggi = new Date(2027, 0, 5, 10);
 const base = (e = {}) => Object.assign({ config: { categorie: [{ id: 'b', nome: 'B', tipo: 'variabile', ordine: 1 }, { id: 'sim', nome: 'Sim', tipo: 'simulazione', ordine: 2 }], riporti: {} }, movimenti: [], previsioni: [], stipendi: [], cassa: [] }, e);
@@ -87,8 +87,6 @@ test('estratto conto: contenuto, spese vicine, conferma con importo della banca'
   let F = C.flussiCassa(D, oggi);
   eq(C.estrattoDi(F, '2027-01').map(o => o.importo), [-16, -27, 7]);
   eq(C.estrattoVicini(F, '2027-01').map(o => o.importo), [-18, -9]);
-  assert.equal(C.estrattoAltro('2027-01', '2026-11-29'), '2026-12-10');
-  assert.equal(C.estrattoAltro('2027-01', '2026-12-27'), '2027-02-10');
   assert.equal(C.cartaDaConfermare(D, F, new Date(2027, 0, 9)), null);
   eq(C.cartaDaConfermare(D, F, new Date(2027, 0, 10)), { am: '2027-01', tot: 36 });
   D.cassa.push({ id: 'estratto-2027-01', tipo: 'estratto', data: '2027-01-10', importo: 40 });
@@ -102,9 +100,9 @@ test('testi salvati nel foglio: andata e ritorno', () => {
   assert.equal(C.scriviUscite(C.leggiUscite('6=2027-06-28|1=2027-01-11')), '1=2027-01-11|6=2027-06-28');
 });
 
-test('in forse: spese con la carta dal 25 a fine mese, con addebito minimo e massimo', () => {
+test('in forse: spese con la carta dal 23 a fine mese, con addebito minimo e massimo', () => {
   const k = { esce: 'Fineco Credit' }, dic = new Date(2026, 11, 29);
-  const D = base({ movimenti: [spesa('2026-11-29', 16, k), spesa('2026-12-23', 10, k), spesa('2026-12-27', 28.89, k), spesa('2026-12-30', 5, k)] });
+  const D = base({ movimenti: [spesa('2026-11-29', 16, k), spesa('2026-12-22', 10, k), spesa('2026-12-27', 28.89, k), spesa('2026-12-30', 5, k)] });
   const f = () => C.flussiCassa(D, oggi), forse = o => f().filter(x => C.inForse(D, x, o)).map(x => x.acq);
   eq(forse(dic), ['2026-12-27', '2026-12-30']); // il 29/11 è già deciso: l'estratto di Novembre è passato
   eq(C.estrattoForbice(D, f(), '2027-01', dic), { min: 26, max: 59.89, n: 2 });
@@ -114,4 +112,40 @@ test('in forse: spese con la carta dal 25 a fine mese, con addebito minimo e mas
   eq(C.estrattoForbice(D, f(), '2027-01', dic), { min: 54.89, max: 59.89, n: 1 });
   D.cassa.push({ id: 'estratto-2027-01', tipo: 'estratto', data: '2027-01-10', importo: 54.89 });
   eq(forse(new Date(2027, 0, 10)), []); // confermato l'estratto, niente più dubbi
+});
+
+test('carta: si può scegliere solo un addebito possibile, mai prima del 10 del mese dopo', () => {
+  const k = { esce: 'Fineco Credit' };
+  const D = base({ movimenti: [spesa('2026-12-07', 43.98, k), spesa('2026-11-29', 16, k), spesa('2026-12-09', 90, { ...k, uscita: '2027-01-10=30.00|2027-02-10=30.00|2027-03-10=30.00' })] });
+  const op = i => { const F = C.flussiCassa(D, oggi).filter(o => o.id === D.movimenti[i].id); return F.map(o => C.opzioniAddebito(D, o)); };
+  eq(op(0), [['2027-01-10', '2027-02-10']]); // mai 10 Dicembre: l'estratto era già chiuso
+  eq(op(1), [['2026-12-10', '2027-01-10']]);
+  eq(op(2), [['2027-01-10', '2027-02-10'], ['2027-01-10', '2027-02-10', '2027-03-10'], ['2027-02-10', '2027-03-10', '2027-04-10']]);
+});
+test('spesa registrata dopo la conferma dell\'estratto: va nel prossimo, non sparisce', () => {
+  const k = { esce: 'Fineco Credit' };
+  const D = base({ cassa: [saldo('2026-12-31', 1000), { id: 'e', tipo: 'estratto', data: '2027-01-10', importo: 50 }],
+    movimenti: [spesa('2026-12-15', 50, { ...k, uscita: '2027-01-10=tot' }), spesa('2026-12-20', 27, k)],
+    previsioni: [{ id: 'v', anno: 2026, categoria: 'b', descrizione: 'Rete', tipo: 'certo', giorno: 27, esce: 'Fineco Credit', importi: solo(12, 9), effettivi: {} }] });
+  const F = C.flussiCassa(D, oggi);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-01-10'), 950);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-02-10'), 914); // 27 + 9 a Febbraio
+});
+test('nessun euro si perde o si raddoppia: i flussi sommano sempre alle spese registrate', () => {
+  let seme = 7; const caso = n => (seme = (seme * 16807) % 2147483647) % n;
+  const giorni = n => { const d = new Date(2026, 9, 1 + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  for (let giro = 0; giro < 200; giro++) {
+    const mov = [], cassa = [], tot = { 'Fineco': 0, 'BBVA': 0, 'Revolut': 0 };
+    for (let i = 0; i < 12; i++) {
+      const esce = ['C/C Fineco', 'Fineco Debit', 'Fineco Credit', 'Fineco Credit', 'Revolut', 'BBVA', 'AMEX', 'Contanti'][caso(8)], cent = 100 + caso(20000), data = giorni(caso(150)), reso = caso(6) === 0, quote = reso ? 1 : 1 + caso(3), rate = !reso && caso(4) === 0 ? 2 + caso(3) : 1;
+      const uscita = rate > 1 ? C.scriviPiano(C.dividi(cent / 100, rate).map((v, j) => ({ data: C.piuMesi(data, j + 1), v }))) : null;
+      C.dividi(cent / 100, quote).forEach((v, j) => mov.push(spesa(data, v, { id: giro + '-' + i + '-' + j, tipo: reso ? 'reso' : 'spesa', mese: 1 + (j + caso(12)) % 12, esce, uscita, gruppo: quote > 1 ? 'g' + i : null, totale: quote > 1 ? cent / 100 : null })));
+      const c = C.contoDi(esce); if (c) tot[c] += reso ? cent : -cent;
+    }
+    if (caso(2)) cassa.push({ id: 'e', tipo: 'estratto', data: '2026-12-10', importo: 0 });
+    for (let i = 0; i < 3; i++) { const cent = 100 + caso(9000), da = ['Fineco Debit', 'Fineco Credit', 'BBVA'][caso(3)]; cassa.push({ id: 'p' + i, tipo: 'spostamento', data: giorni(caso(150)), importo: cent / 100, esce: da, verso: 'Revolut' }); tot[C.contoDi(da)] -= cent; tot.Revolut += cent; }
+    const F = C.flussiCassa(base({ movimenti: mov, cassa }), oggi);
+    for (const c of Object.keys(tot)) assert.equal(Math.round(F.filter(o => o.conto === c).reduce((a, o) => a + o.importo, 0) * 100), tot[c], `giro ${giro}, ${c}`);
+    F.filter(o => o.acq && !o.rate).forEach(o => assert.ok(o.data > o.acq, 'addebito prima dell\'acquisto'));
+  }
 });

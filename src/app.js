@@ -767,7 +767,7 @@ function sheetAdd(kind='uscita'){
     el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
     let met=lastMet()||metodi()[0];
     const CB=cassaBox($('#a-cassa'),{nuovo:true,tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub==='reso'?'reso':'spot',metodo:()=>met,data:()=>$('#a-data').value,tot:()=>num($('#a-imp').value)});CB.metodo();
-    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#a-data').addEventListener('change',()=>CB.refresh());$('#a-imp').addEventListener('change',()=>CB.importo());
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#a-data').addEventListener('change',()=>CB.data());$('#a-imp').addEventListener('change',()=>CB.importo());
     el.querySelectorAll('[data-met]').forEach(b=>b.onclick=()=>{met=b.dataset.met;el.querySelectorAll('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b));CB.metodo()});
     const sel=$('#a-cat');
     el.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{sel.value=b.dataset.cat;el.querySelectorAll('[data-cat]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
@@ -795,7 +795,7 @@ function sheetAdd(kind='uscita'){
       if(R.list.length===1){const q=R.list[0];const pr=S.D.previsioni.find(p=>p.anno===q.anno&&p.categoria===cat&&(p.tipo==='certo'||p.tipo==='variabile')&&p.importi&&p.importi[q.mese-1]!=null&&!(p.effettivi&&p.effettivi[String(q.mese)]!=null));
         if(pr){close();const ch=await choiceBox('C\'è già una previsione',`A ${MESI[q.mese-1]} è prevista "<strong>${esc(pr.descrizione)}</strong>" da ${eur(+pr.importi[q.mese-1])} (${TIPI[pr.tipo]}). Questa spesa da ${eur(v)} è la stessa?`,[['same','Sì, è la stessa: confermala con '+eur(v)],['new','No, è un\'altra spesa'],['0','Annulla']]);
           if(ch==='0')return;
-          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);if(!leggiPiano(pr.cassa).length&&data){nd.esce=cs.esce;const u=leggiUscite(pr.uscite);u[q.mese]=(leggiPiano(cs.uscita)[0]||{}).data||(cs.esce===CARTA?addebitoCarta(data):data);nd.uscite=scriviUscite(u)}await batch(async()=>{await put('previsioni/'+pr.id,nd);await ricarica()});toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
+          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);if(!leggiPiano(pr.cassa).length&&data){nd.esce=cs.esce;const u=leggiUscite(pr.uscite);const nat=isoD(dataAddebito(pr.anno,q.mese,pr.giorno||31)),dv=(leggiPiano(cs.uscita)[0]||{}).data||(cs.esce===CARTA?addebitoLibero(S.D,data):data);if(cs.esce===CARTA&&!cs.uscita&&dv===addebitoLibero(S.D,nat))delete u[q.mese];else u[q.mese]=dv;nd.uscite=scriviUscite(u)}await batch(async()=>{await put('previsioni/'+pr.id,nd);await ricarica()});toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
           await batch(async()=>{await salvaQuote({data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs},v,R.list,null);await ricarica()});toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met} · addebito ${nomeAddebito(q.anno,q.mese)}`);return}}
       const base={data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs};
       await batch(async()=>{await salvaQuote(base,v,R.list,null);await ricarica()});
@@ -841,7 +841,7 @@ function sheetMov(id){
     el.querySelectorAll('[data-ptipo]').forEach(b=>b.onclick=()=>{ptipo=b.dataset.ptipo;sync()});
     sync();
     const CB=cassaBox($('#m-cassa'),{tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub,metodo:()=>$('#m-met').value,data:()=>$('#m-data').value,tot:()=>num($('#m-imp').value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});
-    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#m-data').addEventListener('change',()=>CB.refresh());$('#m-imp').addEventListener('change',()=>CB.importo());
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#m-data').addEventListener('change',()=>CB.data());$('#m-imp').addEventListener('change',()=>CB.importo());
     $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
       const sp=verso==='entrata'&&sub==='spot';const cat=sp?($('#m-ecat').value||null):$('#m-cat').value;
       if(!sp&&!cat){$('#m-cat').focus();toast('Scegli una categoria');return}
@@ -938,7 +938,7 @@ function sheetStip(m){
   const sim=cur.stato!=='confermato';
   // mensilità già pagabile (mese di accredito non futuro): si apre pronta per la conferma
   const mp=meseStip(m),t=today();const arrivato=S.anno<t.getFullYear()||(S.anno===t.getFullYear()&&mp<=t.getMonth()+1);
-  const dDef=doc&&doc.data?doc.data:(S.anno===t.getFullYear()&&mp===t.getMonth()+1?isoToday():'');
+  const dDef=doc&&doc.data?doc.data:((k=>k===0||(sim&&k===1))((t.getFullYear()-S.anno)*12+t.getMonth()+1-mp)?isoToday():'');
   const titolo=sim&&arrivato?'Conferma stipendio '+nomeStip(m):(doc?'Modifica netto ':'Netto ')+S.anno;
   openSheet(titolo,`<form id="f-st" novalidate style="display:flex;flex-direction:column;gap:14px">${sim&&prev&&!doc?`<p class="note">Ora è una stima dal ${S.anno-1}: ${eur(prev.netto)}. Scrivi il netto arrivato e la data di accredito.</p>`:sim&&arrivato?`<p class="note">Ora è una stima. Scrivi il netto arrivato e la data di accredito.</p>`:''}<div class="field"><label for="st-m">Mensilità</label><select id="st-m">${stipOptions(m)}</select></div><div class="two"><div class="field"><label for="st-n">Netto (€)</label><input id="st-n" class="num" inputmode="decimal" value="${inp(cur.netto)}" data-autofocus></div><div class="field"><label for="st-l">Lordo (€)</label><input id="st-l" class="num" inputmode="decimal" value="${inp(cur.lordo)}"></div></div><div class="field"><label>Stato</label><div class="seg" role="group" aria-label="Stato"><button type="button" data-st="confermato">Confermato</button><button type="button" data-st="simulato">Simulato</button></div></div><div class="field k-sdata"><label for="st-d">Accreditato il</label><input id="st-d" type="date" value="${dDef}"><span class="small muted">Nel Registro lo stipendio va in questo giorno. Senza data resta in cima al mese.</span></div><div class="actions">${doc?'<button class="pill-btn danger" type="button" id="st-del">Elimina</button>':''}<button class="pill-btn" type="submit">${sim&&arrivato?'Conferma':'Salva'}</button></div></form>`,(el,close)=>{
     let st=doc&&!sim?'confermato':(arrivato?'confermato':(doc?doc.stato:'confermato'));
@@ -1137,7 +1137,7 @@ document.addEventListener('click',async e=>{
     case 'lqsaldi':sheetSaldi();break;
     case 'lqcarta':apriEstratto(k);break;
     case 'estmese':apriEstratto(piuMesi(S.est.am+'-10',+k).slice(0,7));break;
-    case 'estsel':{const r=estCalc().righe.find(x=>x.o.k===k);if(r){const f=estrattoConfermato(S.D,S.est.am)?null:inForse(S.D,r.o,today());if(f){sheetForse(r.o,f);break}S.est.sel[k]=!r.on;render()}break}
+    case 'estsel':sheetAddebito(k);break;
     case 'estok':estSalva();break;
     case 'estannulla':del('movimenti/estratto-'+S.est.am);toast('Estratto riaperto');break;
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
@@ -1326,7 +1326,7 @@ function sheetGruppo(g){
     const $=q=>el.querySelector(q);const imp=$('#g-imp'),ms=$('#g-mese');
     const RE=ripEditor($('#g-ripbox'),{tot:()=>num(imp.value),start:()=>({anno:start.anno,mese:+ms.value}),init:{mode:'cu',centro:Math.round((qs[0].anno+qs[qs.length-1].anno)/2),rows:qs.map(x=>({am:amKey(x),v:inp(x.importo)}))}});
     imp.addEventListener('input',RE.refresh);ms.addEventListener('change',RE.refresh);
-    const CB=cassaBox($('#g-cassa'),{tipo:()=>'spesa',metodo:()=>$('#g-met').value,data:()=>$('#g-data').value,tot:()=>num(imp.value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});$('#g-data').addEventListener('change',()=>CB.refresh());imp.addEventListener('change',()=>CB.importo());
+    const CB=cassaBox($('#g-cassa'),{tipo:()=>'spesa',metodo:()=>$('#g-met').value,data:()=>$('#g-data').value,tot:()=>num(imp.value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});$('#g-data').addEventListener('change',()=>CB.data());imp.addEventListener('change',()=>CB.importo());
     $('#f-g').onsubmit=async e=>{e.preventDefault();const v=num(imp.value);if(!(v>0)){toast('Importo non valido');return}
       const R=RE.quote();if(!R.ok){toast(R.err);return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
       await salvaQuote({esce:CS.esce,uscita:CS.uscita,data:$('#g-data').value||null,tipo:'spesa',categoria:$('#g-cat').value,descrizione:$('#g-desc').value.trim(),metodo:$('#g-met').value||null},v,R.list,g);

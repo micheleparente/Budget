@@ -18,6 +18,8 @@ function fonteDa(esce,metodo){if(FONTI.includes(esce))return esce;const t=String
   return t.includes('credit')?CARTA:t.includes('debit')?'Fineco Debit':t.includes('amex')||t.includes('american')?'AMEX':t.includes('contant')?'Contanti':t.includes('revolut')?'Revolut':t.includes('bbva')?'BBVA':'C/C Fineco'}
 function contoDi(f){return f==='Contanti'||f==='AMEX'?null:f==='Revolut'||f==='BBVA'?f:'Fineco'}
 function addebitoCarta(iso){const d=dIso(iso);return isoD(new Date(d.getFullYear(),d.getMonth()+(d.getDate()>CHIUSURA?2:1),ADD_CARTA))}
+// se quell'estratto è già stato confermato, una spesa registrata dopo non può più entrarci: va nel primo ancora aperto
+function addebitoLibero(D,iso){let d=addebitoCarta(iso);while(estrattoConfermato(D,d.slice(0,7)))d=piuMesi(d,1);return d}
 // piano di uscite: "2027-01-10=56.33|2027-02-10=56.33"; "2027-01-10=tot" = tutto in quella data
 function leggiPiano(s){return String(s||'').split('|').map(x=>{const [d,v]=x.split('=');return {data:(d||'').trim(),v:v===undefined||v.trim()==='tot'||v.trim()===''?null:+v}}).filter(x=>okIso(x.data)&&(x.v===null||!isNaN(x.v)))}
 function scriviPiano(l){return l&&l.length?l.map(x=>x.data+'='+(x.v==null?'tot':r2(x.v).toFixed(2))).join('|'):null}
@@ -37,8 +39,8 @@ function flussiCassa(D,oggi){
     if(x.gruppo&&x.tipo==='spesa'){if(visti.has(x.gruppo))return;visti.add(x.gruppo);const q=D.movimenti.filter(y=>y.gruppo===x.gruppo);tot=+x.totale||q.reduce((a,y)=>a+(+y.importo),0);k='grp:'+x.gruppo}
     const f=fonteDa(x.esce,x.metodo),seg=x.tipo==='spesa'?-1:1,data=okIso(x.data)?x.data:x.anno+'-'+c2(x.mese)+'-01';
     const carta=f===CARTA&&x.tipo!=='spot';let p=leggiPiano(x.uscita);const fissa=p.length>0;
-    if(!p.length)p=[{data:carta?addebitoCarta(data):data,v:null}];
-    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null,fissa}));
+    if(!p.length)p=[{data:carta?addebitoLibero(D,data):data,v:null}];
+    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null,fissa,rate:p.length>1}));
   });
   // previsioni non a budget
   const pr=(D.previsioni||[]).filter(p=>!simul(p.categoria));
@@ -46,7 +48,7 @@ function flussiCassa(D,oggi){
     const p=i.p;if(leggiPiano(p.cassa).length)return;const f=fonteDa(p.esce,p.metodo);
     let g=isoD(dataAddebito(anno,i.m,p.giorno||31));if(p.feriale)g=feriale(g);
     const man=leggiUscite(p.uscite)[i.m],carta=f===CARTA;
-    add(f,{data:man||(carta?addebitoCarta(g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,fissa:!!man,acq:carta?g:null,prev:i.stato!=='effettivo'})}));
+    add(f,{data:man||(carta?addebitoLibero(D,g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,fissa:!!man,acq:carta?g:null,prev:i.stato!=='effettivo'})}));
   // previsioni con uscite reali diverse dal budget (es. assicurazione: 50 al mese nel budget, due pagamenti veri)
   pr.forEach(p=>{const f=fonteDa(p.esce,p.metodo),l=leggiPiano(p.cassa);l.forEach((q,i)=>{const carta=f===CARTA;add(f,{data:carta?addebitoCarta(q.data):q.data,importo:-(q.v||0),t:p.descrizione,s:l.length>1?`pagamento ${i+1} di ${l.length}`:'',k:'pia:'+p.id+':'+i,tipo:'pia',id:p.id,idx:i,acq:carta?q.data:null,prev:q.data>ogg})})});
   // budget: la parte non ancora spesa esce a fine mese
@@ -60,7 +62,7 @@ function flussiCassa(D,oggi){
     add('C/C Fineco',{data:g,importo:n.netto,t:m<=12?'Stipendio '+['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'][m-1]:m===13?'13ª':'14ª',s:conf?(vera?'':'data stimata'):'stima',k:'stip:'+a+':'+m,tipo:'stip',anno:a,m,prev:!conf})});
   // spostamenti tra conti: mai nel budget
   (D.cassa||[]).filter(x=>x.tipo==='spostamento'&&okIso(x.data)).forEach(x=>{const f=fonteDa(x.esce),carta=f===CARTA,p=leggiPiano(x.uscita)[0];const nm=y=>y===CARTA?'Fineco Credit':contoDi(y)||y;
-    add(f,{data:p?p.data:carta?addebitoCarta(x.data):x.data,importo:-x.importo,t:x.descrizione||'Ricarica '+(contoDi(x.verso)||x.verso),s:'spostamento',k:'spo:'+x.id+':0',tipo:'spo',id:x.id,idx:0,fissa:!!p,acq:carta?x.data:null});
+    add(f,{data:p?p.data:carta?addebitoLibero(D,x.data):x.data,importo:-x.importo,t:x.descrizione||'Ricarica '+(contoDi(x.verso)||x.verso),s:'spostamento',k:'spo:'+x.id+':0',tipo:'spo',id:x.id,idx:0,fissa:!!p,acq:carta?x.data:null});
     add(x.verso,{data:x.data,importo:+x.importo,t:x.descrizione||'Ricarica da '+nm(f),s:'spostamento',k:'spo:'+x.id+':1',tipo:'spo',id:x.id,idx:1})});
   // estratti confermati con un importo diverso dalla somma delle spese registrate
   (D.cassa||[]).filter(x=>x.tipo==='estratto'&&x.importo>0&&okIso(x.data)).forEach(x=>{const s=-out.filter(o=>o.acq&&o.data.slice(0,7)===x.data.slice(0,7)).reduce((a,o)=>a+o.importo,0);const d=r2(s-x.importo);if(Math.abs(d)>0.004)add(CARTA,{data:x.data,importo:d,t:'Differenza con la banca',s:'estratto confermato',k:'adj:'+x.id+':0',tipo:'adj',id:x.id,acq:x.data})});
@@ -76,11 +78,13 @@ function estrattoConfermato(D,am){return (D.cassa||[]).find(x=>x.tipo==='estratt
 // spese vicine alla chiusura finite nell'estratto prima o dopo: quelle che più facilmente la banca ha contato altrove
 function estrattoVicini(F,am){const add=am+'-'+c2(ADD_CARTA),fine=piuMesi(am+'-'+CHIUSURA,-1),ini=piuMesi(am+'-'+CHIUSURA,-2);const pr=piuMesi(add,-1).slice(0,7),su=piuMesi(add,1).slice(0,7);
   return F.filter(o=>o.acq&&!['adj','bud'].includes(o.tipo)&&((o.data.slice(0,7)===pr&&o.acq>=piuGiorni(ini,-7))||(o.data.slice(0,7)===su&&o.acq>=ini&&o.acq<=piuGiorni(fine,7)))).sort((a,b)=>a.acq.localeCompare(b.acq))}
-// dove va una spesa tolta dall'estratto: quello prima se è di inizio periodo, altrimenti quello dopo
-function estrattoAltro(am,acq){const ini=piuMesi(am+'-'+CHIUSURA,-2);return piuMesi(am+'-'+c2(ADD_CARTA),acq<=piuGiorni(ini,10)?-1:1)}
-// "In forse": alla banca conta la data di registrazione, che arriva qualche giorno dopo l'acquisto. Le spese con la carta dal 25 a fine mese
+// addebiti possibili per una spesa con la carta: mai prima del 10 del mese dopo l'acquisto. Le rate possono spostarsi di un mese.
+function opzioniAddebito(D,o){const uno=piuMesi(o.acq.slice(0,7)+'-'+c2(ADD_CARTA),1),ora=o.data.slice(0,8)+c2(ADD_CARTA);
+  const l=o.rate?[piuMesi(ora,-1),ora,piuMesi(ora,1)]:[uno,piuMesi(uno,1),ora];
+  return [...new Set(l)].filter(d=>d>=uno&&(d===ora||!estrattoConfermato(D,d.slice(0,7)))).sort()}
+// "In forse": alla banca conta la data di registrazione, che arriva qualche giorno dopo l'acquisto. Le spese con la carta dal 23 a fine mese
 // possono quindi finire nell'estratto del mese o in quello dopo. Restano in forse finché quell'estratto non è confermato (o passato) o finché non lo dice Michele.
-const FORSE_DA=25;
+const FORSE_DA=23; // caso reale: operazione del 23/12 registrata il 28/12, e l'estratto a volte chiude il 27
 function inForse(D,o,oggi){if(!o.acq||o.fissa||['adj','bud'].includes(o.tipo)||+o.acq.slice(8)<FORSE_DA)return null;
   const uno=piuMesi(o.acq.slice(0,7)+'-'+c2(ADD_CARTA),1),due=piuMesi(uno,1);const ogg=isoD(oggi);if(estrattoConfermato(D,uno.slice(0,7))||uno.slice(0,7)<ogg.slice(0,7))return null;
   if(uno<=ogg&&!(D.cassa||[]).some(x=>x.tipo==='saldo'&&x.esce==='Fineco'&&x.data<uno))return null; // addebito già passato prima della partenza: non c'è nulla da confermare
@@ -90,4 +94,4 @@ function estrattoForbice(D,F,am,oggi){let min=0,max=0,n=0;F.forEach(o=>{const f=
     if(f&&(dentro||f.uno.slice(0,7)===am||f.due.slice(0,7)===am)){n++;min+=Math.min(0,-o.importo);max+=Math.max(0,-o.importo)}else if(dentro){min-=o.importo;max-=o.importo}});return {min:r2(min),max:r2(max),n}}
 function cartaDaConfermare(D,F,oggi){const o=isoD(oggi),am=o.slice(0,7);if(o<am+'-'+c2(ADD_CARTA)||estrattoConfermato(D,am))return null;const b=saldoBase(D,'Fineco',o),prima=(D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce==='Fineco').some(x=>x.data<am+'-'+c2(ADD_CARTA));if(!b||!prima)return null;
   const l=estrattoDi(F,am);return l.length?{am,tot:r2(-l.reduce((a,x)=>a+x.importo,0))}:null}
-if(typeof module!=='undefined')module.exports={feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,estrattoAltro,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,piuGiorni};
+if(typeof module!=='undefined')module.exports={feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,piuGiorni};

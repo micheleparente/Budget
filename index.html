@@ -595,6 +595,8 @@ function fonteDa(esce,metodo){if(FONTI.includes(esce))return esce;const t=String
   return t.includes('credit')?CARTA:t.includes('debit')?'Fineco Debit':t.includes('amex')||t.includes('american')?'AMEX':t.includes('contant')?'Contanti':t.includes('revolut')?'Revolut':t.includes('bbva')?'BBVA':'C/C Fineco'}
 function contoDi(f){return f==='Contanti'||f==='AMEX'?null:f==='Revolut'||f==='BBVA'?f:'Fineco'}
 function addebitoCarta(iso){const d=dIso(iso);return isoD(new Date(d.getFullYear(),d.getMonth()+(d.getDate()>CHIUSURA?2:1),ADD_CARTA))}
+// se quell'estratto è già stato confermato, una spesa registrata dopo non può più entrarci: va nel primo ancora aperto
+function addebitoLibero(D,iso){let d=addebitoCarta(iso);while(estrattoConfermato(D,d.slice(0,7)))d=piuMesi(d,1);return d}
 // piano di uscite: "2027-01-10=56.33|2027-02-10=56.33"; "2027-01-10=tot" = tutto in quella data
 function leggiPiano(s){return String(s||'').split('|').map(x=>{const [d,v]=x.split('=');return {data:(d||'').trim(),v:v===undefined||v.trim()==='tot'||v.trim()===''?null:+v}}).filter(x=>okIso(x.data)&&(x.v===null||!isNaN(x.v)))}
 function scriviPiano(l){return l&&l.length?l.map(x=>x.data+'='+(x.v==null?'tot':r2(x.v).toFixed(2))).join('|'):null}
@@ -614,8 +616,8 @@ function flussiCassa(D,oggi){
     if(x.gruppo&&x.tipo==='spesa'){if(visti.has(x.gruppo))return;visti.add(x.gruppo);const q=D.movimenti.filter(y=>y.gruppo===x.gruppo);tot=+x.totale||q.reduce((a,y)=>a+(+y.importo),0);k='grp:'+x.gruppo}
     const f=fonteDa(x.esce,x.metodo),seg=x.tipo==='spesa'?-1:1,data=okIso(x.data)?x.data:x.anno+'-'+c2(x.mese)+'-01';
     const carta=f===CARTA&&x.tipo!=='spot';let p=leggiPiano(x.uscita);const fissa=p.length>0;
-    if(!p.length)p=[{data:carta?addebitoCarta(data):data,v:null}];
-    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null,fissa}));
+    if(!p.length)p=[{data:carta?addebitoLibero(D,data):data,v:null}];
+    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null,fissa,rate:p.length>1}));
   });
   // previsioni non a budget
   const pr=(D.previsioni||[]).filter(p=>!simul(p.categoria));
@@ -623,7 +625,7 @@ function flussiCassa(D,oggi){
     const p=i.p;if(leggiPiano(p.cassa).length)return;const f=fonteDa(p.esce,p.metodo);
     let g=isoD(dataAddebito(anno,i.m,p.giorno||31));if(p.feriale)g=feriale(g);
     const man=leggiUscite(p.uscite)[i.m],carta=f===CARTA;
-    add(f,{data:man||(carta?addebitoCarta(g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,fissa:!!man,acq:carta?g:null,prev:i.stato!=='effettivo'})}));
+    add(f,{data:man||(carta?addebitoLibero(D,g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,fissa:!!man,acq:carta?g:null,prev:i.stato!=='effettivo'})}));
   // previsioni con uscite reali diverse dal budget (es. assicurazione: 50 al mese nel budget, due pagamenti veri)
   pr.forEach(p=>{const f=fonteDa(p.esce,p.metodo),l=leggiPiano(p.cassa);l.forEach((q,i)=>{const carta=f===CARTA;add(f,{data:carta?addebitoCarta(q.data):q.data,importo:-(q.v||0),t:p.descrizione,s:l.length>1?`pagamento ${i+1} di ${l.length}`:'',k:'pia:'+p.id+':'+i,tipo:'pia',id:p.id,idx:i,acq:carta?q.data:null,prev:q.data>ogg})})});
   // budget: la parte non ancora spesa esce a fine mese
@@ -637,7 +639,7 @@ function flussiCassa(D,oggi){
     add('C/C Fineco',{data:g,importo:n.netto,t:m<=12?'Stipendio '+['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'][m-1]:m===13?'13ª':'14ª',s:conf?(vera?'':'data stimata'):'stima',k:'stip:'+a+':'+m,tipo:'stip',anno:a,m,prev:!conf})});
   // spostamenti tra conti: mai nel budget
   (D.cassa||[]).filter(x=>x.tipo==='spostamento'&&okIso(x.data)).forEach(x=>{const f=fonteDa(x.esce),carta=f===CARTA,p=leggiPiano(x.uscita)[0];const nm=y=>y===CARTA?'Fineco Credit':contoDi(y)||y;
-    add(f,{data:p?p.data:carta?addebitoCarta(x.data):x.data,importo:-x.importo,t:x.descrizione||'Ricarica '+(contoDi(x.verso)||x.verso),s:'spostamento',k:'spo:'+x.id+':0',tipo:'spo',id:x.id,idx:0,fissa:!!p,acq:carta?x.data:null});
+    add(f,{data:p?p.data:carta?addebitoLibero(D,x.data):x.data,importo:-x.importo,t:x.descrizione||'Ricarica '+(contoDi(x.verso)||x.verso),s:'spostamento',k:'spo:'+x.id+':0',tipo:'spo',id:x.id,idx:0,fissa:!!p,acq:carta?x.data:null});
     add(x.verso,{data:x.data,importo:+x.importo,t:x.descrizione||'Ricarica da '+nm(f),s:'spostamento',k:'spo:'+x.id+':1',tipo:'spo',id:x.id,idx:1})});
   // estratti confermati con un importo diverso dalla somma delle spese registrate
   (D.cassa||[]).filter(x=>x.tipo==='estratto'&&x.importo>0&&okIso(x.data)).forEach(x=>{const s=-out.filter(o=>o.acq&&o.data.slice(0,7)===x.data.slice(0,7)).reduce((a,o)=>a+o.importo,0);const d=r2(s-x.importo);if(Math.abs(d)>0.004)add(CARTA,{data:x.data,importo:d,t:'Differenza con la banca',s:'estratto confermato',k:'adj:'+x.id+':0',tipo:'adj',id:x.id,acq:x.data})});
@@ -653,11 +655,13 @@ function estrattoConfermato(D,am){return (D.cassa||[]).find(x=>x.tipo==='estratt
 // spese vicine alla chiusura finite nell'estratto prima o dopo: quelle che più facilmente la banca ha contato altrove
 function estrattoVicini(F,am){const add=am+'-'+c2(ADD_CARTA),fine=piuMesi(am+'-'+CHIUSURA,-1),ini=piuMesi(am+'-'+CHIUSURA,-2);const pr=piuMesi(add,-1).slice(0,7),su=piuMesi(add,1).slice(0,7);
   return F.filter(o=>o.acq&&!['adj','bud'].includes(o.tipo)&&((o.data.slice(0,7)===pr&&o.acq>=piuGiorni(ini,-7))||(o.data.slice(0,7)===su&&o.acq>=ini&&o.acq<=piuGiorni(fine,7)))).sort((a,b)=>a.acq.localeCompare(b.acq))}
-// dove va una spesa tolta dall'estratto: quello prima se è di inizio periodo, altrimenti quello dopo
-function estrattoAltro(am,acq){const ini=piuMesi(am+'-'+CHIUSURA,-2);return piuMesi(am+'-'+c2(ADD_CARTA),acq<=piuGiorni(ini,10)?-1:1)}
-// "In forse": alla banca conta la data di registrazione, che arriva qualche giorno dopo l'acquisto. Le spese con la carta dal 25 a fine mese
+// addebiti possibili per una spesa con la carta: mai prima del 10 del mese dopo l'acquisto. Le rate possono spostarsi di un mese.
+function opzioniAddebito(D,o){const uno=piuMesi(o.acq.slice(0,7)+'-'+c2(ADD_CARTA),1),ora=o.data.slice(0,8)+c2(ADD_CARTA);
+  const l=o.rate?[piuMesi(ora,-1),ora,piuMesi(ora,1)]:[uno,piuMesi(uno,1),ora];
+  return [...new Set(l)].filter(d=>d>=uno&&(d===ora||!estrattoConfermato(D,d.slice(0,7)))).sort()}
+// "In forse": alla banca conta la data di registrazione, che arriva qualche giorno dopo l'acquisto. Le spese con la carta dal 23 a fine mese
 // possono quindi finire nell'estratto del mese o in quello dopo. Restano in forse finché quell'estratto non è confermato (o passato) o finché non lo dice Michele.
-const FORSE_DA=25;
+const FORSE_DA=23; // caso reale: operazione del 23/12 registrata il 28/12, e l'estratto a volte chiude il 27
 function inForse(D,o,oggi){if(!o.acq||o.fissa||['adj','bud'].includes(o.tipo)||+o.acq.slice(8)<FORSE_DA)return null;
   const uno=piuMesi(o.acq.slice(0,7)+'-'+c2(ADD_CARTA),1),due=piuMesi(uno,1);const ogg=isoD(oggi);if(estrattoConfermato(D,uno.slice(0,7))||uno.slice(0,7)<ogg.slice(0,7))return null;
   if(uno<=ogg&&!(D.cassa||[]).some(x=>x.tipo==='saldo'&&x.esce==='Fineco'&&x.data<uno))return null; // addebito già passato prima della partenza: non c'è nulla da confermare
@@ -1533,7 +1537,7 @@ function sheetAdd(kind='uscita'){
     el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
     let met=lastMet()||metodi()[0];
     const CB=cassaBox($('#a-cassa'),{nuovo:true,tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub==='reso'?'reso':'spot',metodo:()=>met,data:()=>$('#a-data').value,tot:()=>num($('#a-imp').value)});CB.metodo();
-    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#a-data').addEventListener('change',()=>CB.refresh());$('#a-imp').addEventListener('change',()=>CB.importo());
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#a-data').addEventListener('change',()=>CB.data());$('#a-imp').addEventListener('change',()=>CB.importo());
     el.querySelectorAll('[data-met]').forEach(b=>b.onclick=()=>{met=b.dataset.met;el.querySelectorAll('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b));CB.metodo()});
     const sel=$('#a-cat');
     el.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{sel.value=b.dataset.cat;el.querySelectorAll('[data-cat]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
@@ -1561,7 +1565,7 @@ function sheetAdd(kind='uscita'){
       if(R.list.length===1){const q=R.list[0];const pr=S.D.previsioni.find(p=>p.anno===q.anno&&p.categoria===cat&&(p.tipo==='certo'||p.tipo==='variabile')&&p.importi&&p.importi[q.mese-1]!=null&&!(p.effettivi&&p.effettivi[String(q.mese)]!=null));
         if(pr){close();const ch=await choiceBox('C\'è già una previsione',`A ${MESI[q.mese-1]} è prevista "<strong>${esc(pr.descrizione)}</strong>" da ${eur(+pr.importi[q.mese-1])} (${TIPI[pr.tipo]}). Questa spesa da ${eur(v)} è la stessa?`,[['same','Sì, è la stessa: confermala con '+eur(v)],['new','No, è un\'altra spesa'],['0','Annulla']]);
           if(ch==='0')return;
-          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);if(!leggiPiano(pr.cassa).length&&data){nd.esce=cs.esce;const u=leggiUscite(pr.uscite);u[q.mese]=(leggiPiano(cs.uscita)[0]||{}).data||(cs.esce===CARTA?addebitoCarta(data):data);nd.uscite=scriviUscite(u)}await batch(async()=>{await put('previsioni/'+pr.id,nd);await ricarica()});toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
+          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);if(!leggiPiano(pr.cassa).length&&data){nd.esce=cs.esce;const u=leggiUscite(pr.uscite);const nat=isoD(dataAddebito(pr.anno,q.mese,pr.giorno||31)),dv=(leggiPiano(cs.uscita)[0]||{}).data||(cs.esce===CARTA?addebitoLibero(S.D,data):data);if(cs.esce===CARTA&&!cs.uscita&&dv===addebitoLibero(S.D,nat))delete u[q.mese];else u[q.mese]=dv;nd.uscite=scriviUscite(u)}await batch(async()=>{await put('previsioni/'+pr.id,nd);await ricarica()});toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
           await batch(async()=>{await salvaQuote({data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs},v,R.list,null);await ricarica()});toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met} · addebito ${nomeAddebito(q.anno,q.mese)}`);return}}
       const base={data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs};
       await batch(async()=>{await salvaQuote(base,v,R.list,null);await ricarica()});
@@ -1607,7 +1611,7 @@ function sheetMov(id){
     el.querySelectorAll('[data-ptipo]').forEach(b=>b.onclick=()=>{ptipo=b.dataset.ptipo;sync()});
     sync();
     const CB=cassaBox($('#m-cassa'),{tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub,metodo:()=>$('#m-met').value,data:()=>$('#m-data').value,tot:()=>num($('#m-imp').value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});
-    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#m-data').addEventListener('change',()=>CB.refresh());$('#m-imp').addEventListener('change',()=>CB.importo());
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#m-data').addEventListener('change',()=>CB.data());$('#m-imp').addEventListener('change',()=>CB.importo());
     $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
       const sp=verso==='entrata'&&sub==='spot';const cat=sp?($('#m-ecat').value||null):$('#m-cat').value;
       if(!sp&&!cat){$('#m-cat').focus();toast('Scegli una categoria');return}
@@ -1704,7 +1708,7 @@ function sheetStip(m){
   const sim=cur.stato!=='confermato';
   // mensilità già pagabile (mese di accredito non futuro): si apre pronta per la conferma
   const mp=meseStip(m),t=today();const arrivato=S.anno<t.getFullYear()||(S.anno===t.getFullYear()&&mp<=t.getMonth()+1);
-  const dDef=doc&&doc.data?doc.data:(S.anno===t.getFullYear()&&mp===t.getMonth()+1?isoToday():'');
+  const dDef=doc&&doc.data?doc.data:((k=>k===0||(sim&&k===1))((t.getFullYear()-S.anno)*12+t.getMonth()+1-mp)?isoToday():'');
   const titolo=sim&&arrivato?'Conferma stipendio '+nomeStip(m):(doc?'Modifica netto ':'Netto ')+S.anno;
   openSheet(titolo,`<form id="f-st" novalidate style="display:flex;flex-direction:column;gap:14px">${sim&&prev&&!doc?`<p class="note">Ora è una stima dal ${S.anno-1}: ${eur(prev.netto)}. Scrivi il netto arrivato e la data di accredito.</p>`:sim&&arrivato?`<p class="note">Ora è una stima. Scrivi il netto arrivato e la data di accredito.</p>`:''}<div class="field"><label for="st-m">Mensilità</label><select id="st-m">${stipOptions(m)}</select></div><div class="two"><div class="field"><label for="st-n">Netto (€)</label><input id="st-n" class="num" inputmode="decimal" value="${inp(cur.netto)}" data-autofocus></div><div class="field"><label for="st-l">Lordo (€)</label><input id="st-l" class="num" inputmode="decimal" value="${inp(cur.lordo)}"></div></div><div class="field"><label>Stato</label><div class="seg" role="group" aria-label="Stato"><button type="button" data-st="confermato">Confermato</button><button type="button" data-st="simulato">Simulato</button></div></div><div class="field k-sdata"><label for="st-d">Accreditato il</label><input id="st-d" type="date" value="${dDef}"><span class="small muted">Nel Registro lo stipendio va in questo giorno. Senza data resta in cima al mese.</span></div><div class="actions">${doc?'<button class="pill-btn danger" type="button" id="st-del">Elimina</button>':''}<button class="pill-btn" type="submit">${sim&&arrivato?'Conferma':'Salva'}</button></div></form>`,(el,close)=>{
     let st=doc&&!sim?'confermato':(arrivato?'confermato':(doc?doc.stato:'confermato'));
@@ -1903,7 +1907,7 @@ document.addEventListener('click',async e=>{
     case 'lqsaldi':sheetSaldi();break;
     case 'lqcarta':apriEstratto(k);break;
     case 'estmese':apriEstratto(piuMesi(S.est.am+'-10',+k).slice(0,7));break;
-    case 'estsel':{const r=estCalc().righe.find(x=>x.o.k===k);if(r){const f=estrattoConfermato(S.D,S.est.am)?null:inForse(S.D,r.o,today());if(f){sheetForse(r.o,f);break}S.est.sel[k]=!r.on;render()}break}
+    case 'estsel':sheetAddebito(k);break;
     case 'estok':estSalva();break;
     case 'estannulla':del('movimenti/estratto-'+S.est.am);toast('Estratto riaperto');break;
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
@@ -2092,7 +2096,7 @@ function sheetGruppo(g){
     const $=q=>el.querySelector(q);const imp=$('#g-imp'),ms=$('#g-mese');
     const RE=ripEditor($('#g-ripbox'),{tot:()=>num(imp.value),start:()=>({anno:start.anno,mese:+ms.value}),init:{mode:'cu',centro:Math.round((qs[0].anno+qs[qs.length-1].anno)/2),rows:qs.map(x=>({am:amKey(x),v:inp(x.importo)}))}});
     imp.addEventListener('input',RE.refresh);ms.addEventListener('change',RE.refresh);
-    const CB=cassaBox($('#g-cassa'),{tipo:()=>'spesa',metodo:()=>$('#g-met').value,data:()=>$('#g-data').value,tot:()=>num(imp.value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});$('#g-data').addEventListener('change',()=>CB.refresh());imp.addEventListener('change',()=>CB.importo());
+    const CB=cassaBox($('#g-cassa'),{tipo:()=>'spesa',metodo:()=>$('#g-met').value,data:()=>$('#g-data').value,tot:()=>num(imp.value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});$('#g-data').addEventListener('change',()=>CB.data());imp.addEventListener('change',()=>CB.importo());
     $('#f-g').onsubmit=async e=>{e.preventDefault();const v=num(imp.value);if(!(v>0)){toast('Importo non valido');return}
       const R=RE.quote();if(!R.ok){toast(R.err);return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
       await salvaQuote({esce:CS.esce,uscita:CS.uscita,data:$('#g-data').value||null,tipo:'spesa',categoria:$('#g-cat').value,descrizione:$('#g-desc').value.trim(),metodo:$('#g-met').value||null},v,R.list,g);
@@ -2189,22 +2193,22 @@ function vLiquidita(){
 
 // ---------- estratto conto Fineco Credit ----------
 function estAm(){const o=isoToday(),am=o.slice(0,7);if(+o.slice(8)<=ADD_CARTA||cartaDaConfermare(S.D,flussi(),today()))return am;return piuMesi(am+'-10',1).slice(0,7)}
-function apriEstratto(am){S.est={am:am||estAm(),sel:{},b:''};if(S.view==='estratto')render();else location.hash='#estratto'}
-function estCalc(){const E=S.est||(S.est={am:estAm(),sel:{},b:''}),F=flussi(),dentro=estrattoDi(F,E.am),v=estrattoVicini(F,E.am),righe=dentro.map(o=>({o,era:true})).concat(v.map(o=>({o,era:false}))).sort((a,b)=>a.o.acq.localeCompare(b.o.acq));
-  righe.forEach(r=>r.on=r.o.k in E.sel?E.sel[r.o.k]:r.era);return {E,righe,tot:r2(-righe.filter(r=>r.on).reduce((a,r)=>a+r.o.importo,0)),cambi:righe.filter(r=>r.on!==r.era)}}
-function estMsg(){const {E,tot}=estCalc(),b=num(E.b);if(!E.b.trim()||isNaN(b))return '<span class="muted">Scrivi l\'importo della banca per controllare</span>';const d=r2(b-tot);return Math.abs(d)<0.005?'<span class="pos">Coincide con la banca</span>':`<span class="neg">${d>0?'Mancano '+eur(d)+': aggiungi una spesa':'Ci sono '+eur(-d)+' di troppo: togli una spesa'}</span>`}
+function apriEstratto(am){S.est={am:am||estAm(),b:''};if(S.view==='estratto')render();else location.hash='#estratto'}
+// dentro = spese di questo addebito; dubbie = in un altro addebito ma potrebbero essere finite in questo
+function estCalc(){const E=S.est||(S.est={am:estAm(),b:''}),F=flussi(),add=E.am+'-'+pad(ADD_CARTA),c=estrattoConfermato(S.D,E.am),dentro=estrattoDi(F,E.am);
+  const dubbie=c?[]:estrattoVicini(F,E.am).filter(o=>!o.rate&&opzioniAddebito(S.D,o).includes(add)&&(inForse(S.D,o,today())||(add<=isoToday()&&o.data>add)));
+  return {E,F,c,add,dentro,dubbie,tot:r2(-dentro.reduce((a,o)=>a+o.importo,0))}}
+function estMsg(){const {E,tot}=estCalc(),b=num(E.b);if(!E.b.trim()||isNaN(b))return '<span class="muted">Scrivi l\'importo della banca per controllare</span>';const d=r2(b-tot);return Math.abs(d)<0.005?'<span class="pos">Coincide con la banca</span>':`<span class="neg">${d>0?'Mancano '+eur(d)+': c\'è una spesa in più nell\'estratto':'Ci sono '+eur(-d)+' di troppo: una spesa è finita nell\'altro estratto'}</span>`}
 function vEstratto(){
-  const {E,righe,tot,cambi}=estCalc(),c=estrattoConfermato(S.D,E.am),add=E.am+'-'+pad(ADD_CARTA),fut=add>isoToday();
-  const forb=c?{n:0}:estrattoForbice(S.D,flussi(),E.am,today());
-  const riga=r=>{const o=r.o,mob=o.tipo!=='bud',fo=c?null:inForse(S.D,o,today());return `<button class="item lq-ck ${r.on?'':'off'}" ${mob?`data-act="estsel" data-k="${esc(o.k)}"`:'disabled'} aria-pressed="${r.on}"><span class="ck" aria-hidden="true">${r.on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>':''}</span><span class="grow"><span class="t">${esc(o.t)}</span><span class="s">${giornoMese(o.acq)}${o.s?' · '+esc(o.s):''}${r.era?'':' · ora addebito '+giornoMese(o.data)}${fo?' <span class="chip warn">IN FORSE</span>':''}</span></span><span class="amt num ${o.importo>0?'pos':''}">${o.importo>0?'+':''}${eur(Math.abs(o.importo))}</span></button>`};
+  const {E,F,c,add,dentro,dubbie,tot}=estCalc(),fut=add>isoToday(),forb=c?{n:0}:estrattoForbice(S.D,F,E.am,today());
+  const riga=(o,on)=>{const mob=o.tipo!=='bud'&&o.tipo!=='pia'&&!c,fo=!c&&inForse(S.D,o,today());return `<button class="item lq-ck ${on?'':'off'}" ${mob?`data-act="estsel" data-k="${esc(o.k)}"`:'disabled'}><span class="ck" aria-hidden="true">${on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>':''}</span><span class="grow"><span class="t">${esc(o.t)}</span><span class="s">${giornoMese(o.acq)}${o.s?' · '+esc(o.s):''}${on?'':' · ora addebito '+giornoMese(o.data)}${fo?' <span class="chip warn">IN FORSE</span>':''}</span></span><span class="amt num ${o.importo>0?'pos':''}">${o.importo>0?'+':''}${eur(Math.abs(o.importo))}</span></button>`};
   return lqHd('Fineco Credit','liquidita')+
-   `<section class="card lq-cal"><div class="row-head"><button class="ghost" data-act="estmese" data-k="-1" aria-label="Addebito precedente">${ICON.prev}</button><h2>Addebito del ${ADD_CARTA} ${amNome(E.am)}</h2><button class="ghost" data-act="estmese" data-k="1" aria-label="Addebito successivo">${ICON.next}</button></div><div class="lq-top"><span class="big num">${eur(tot)}</span><span class="chip ${c?'ok':'warn'}">${c?'CONFERMATO':'DA CONFERMARE'}</span>${forb.n?`<span class="lbl num" style="margin-top:6px">In forse: da ${eur(forb.min)} a ${eur(forb.max)}</span>`:''}</div>${c&&c.importo>0&&Math.abs(c.importo-tot)>0.004?`<p class="note" style="text-align:center">Dal conto esce l'importo confermato: ${eur(+c.importo)}</p>`:''}</section>`+
-   `<div class="field"><label for="est-b">Importo sull'estratto della banca (€)</label><input id="est-b" class="num" inputmode="decimal" placeholder="facoltativo" data-input="estb" value="${esc(E.b)}"></div><p class="note" id="est-msg" style="font-weight:700">${estMsg()}</p>`+
-   `<section class="card tight"><div class="list">${righe.filter(r=>r.era).map(riga).join('')||'<p class="empty">Nessun acquisto in questo estratto</p>'}</div></section>`+
-   (righe.some(r=>!r.era)?`<p class="sec-title">Vicine alla chiusura, in un altro estratto</p><section class="card tight"><div class="list">${righe.filter(r=>!r.era).map(riga).join('')}</div></section>`:'')+
-   `<p class="note">Tocca una spesa per toglierla o aggiungerla. Cambia solo il giorno in cui esce dal conto: il budget resta com'è.${forb.n?' Quelle in forse sono state fatte dal '+FORSE_DA+' in poi: la banca le conta nell\'estratto del giorno in cui le registra.':''}</p>`+
-   `<div class="actions">${c?'<button class="pill-btn soft" data-act="estannulla">Riapri</button>':''}<button class="pill-btn" data-act="estok" ${fut&&!cambi.length?'disabled':''}>${fut?'Salva le modifiche':c?'Conferma di nuovo':'Conferma l\'addebito'}</button></div>`+
-   (fut&&!cambi.length?`<p class="note">Potrai confermarlo dal ${giornoMese(add)}.</p>`:'');
+   `<section class="card lq-cal"><div class="row-head"><button class="ghost" data-act="estmese" data-k="-1" aria-label="Addebito precedente">${ICON.prev}</button><h2>Addebito del ${ADD_CARTA} ${amNome(E.am)}</h2><button class="ghost" data-act="estmese" data-k="1" aria-label="Addebito successivo">${ICON.next}</button></div><div class="lq-top"><span class="big num">${eur(c&&c.importo>0?+c.importo:tot)}</span><span class="chip ${c?'ok':'warn'}">${c?'CONFERMATO':'DA CONFERMARE'}</span>${forb.n?`<span class="lbl num" style="margin-top:6px">In forse: da ${eur(forb.min)} a ${eur(forb.max)}</span>`:''}</div>${c&&c.importo>0&&Math.abs(c.importo-tot)>0.004?`<p class="note" style="text-align:center">Le spese segnate fanno ${eur(tot)}: dal conto esce l'importo della banca.</p>`:''}</section>`+
+   (c||fut?'':`<div class="field"><label for="est-b">Importo addebitato dalla banca (€)</label><input id="est-b" class="num" inputmode="decimal" placeholder="Es. ${NF.format(tot)}" data-input="estb" value="${esc(E.b)}"></div><p class="note" id="est-msg" style="font-weight:700">${estMsg()}</p>`)+
+   `<section class="card tight"><div class="list">${dentro.map(o=>riga(o,true)).join('')||'<p class="empty">Nessun acquisto in questo addebito</p>'}</div></section>`+
+   (dubbie.length?`<p class="sec-title">Potrebbero essere in questo addebito</p><section class="card tight"><div class="list">${dubbie.map(o=>riga(o,false)).join('')}</div></section>`:'')+
+   (c?'<p class="note">Addebito confermato: per correggere qualcosa tocca "Riapri".</p>':`<p class="note">Tocca una spesa per scegliere in quale addebito esce. Il budget resta com'è.${forb.n?' Quelle in forse sono state fatte dal '+FORSE_DA+' in poi: la banca le conta nell\'estratto del giorno in cui le registra.':''}</p>`)+
+   (c?'<div class="actions"><button class="pill-btn soft" data-act="estannulla">Riapri</button></div>':fut?`<p class="note">Potrai confermarlo dal ${giornoMese(add)}.</p>`:'<div class="actions"><button class="pill-btn" data-act="estok">Conferma l\'addebito</button></div>');
 }
 // sposta l'uscita di un flusso in un'altra data (solo cassa)
 async function spostaUscita(o,data){
@@ -2215,14 +2219,16 @@ async function spostaUscita(o,data){
   if(l.length>1){if(!data)return;l[o.idx].data=data;nuovo=scriviPiano(l)}else nuovo=data?data+'=tot':null;
   for(const x of lista){const nd=clean(x);nd.uscita=nuovo;await put('movimenti/'+x.id,nd)}
 }
-// spesa in forse: chiedo cosa dice la nota del movimento nell'app Fineco
-function sheetForse(o,f){openSheet(o.t,`<p style="margin:0">${giornoMese(o.acq)} · <strong class="num">${eur(Math.abs(o.importo))}</strong> <span class="chip warn">IN FORSE</span></p><p class="note">Nell'app Fineco apri il movimento e leggi la nota in fondo. In quale addebito è finito?</p><div class="choice"><button class="pill-btn" data-r="uno">Addebito del ${giornoMese(f.uno)}</button><button class="pill-btn" data-r="due">Addebito del ${giornoMese(f.due)}</button><button class="pill-btn soft" data-r="0">Non ancora contabilizzata</button></div><p class="note">Se scegli un addebito, la spesa non è più in forse. Il budget non cambia.</p>`,(el,close)=>{
-  el.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const r=b.dataset.r;close();if(r==='0')return;if(S.est)delete S.est.sel[o.k];await batch(()=>spostaUscita(o,f[r]));toast(`${o.t}: addebito del ${giornoMese(f[r])}`)})},{compact:true})}
-async function estSalva(){const {E,cambi,tot}=estCalc(),add=E.am+'-'+pad(ADD_CARTA),fut=add>isoToday(),b=num(E.b);
-  if(!fut&&E.b.trim()&&!isNaN(b)&&Math.abs(b-tot)>0.004&&!await confirmBox('Gli importi non coincidono',`Le spese segnate fanno ${eur(tot)}, la banca dice ${eur(b)}. Confermando, dal conto esce l'importo della banca. Procedo?`,'Conferma'))return;
-  await batch(async()=>{for(const r of cambi)await spostaUscita(r.o,r.on?add:estrattoAltro(E.am,r.o.acq));
-    if(!fut)await put('movimenti/estratto-'+E.am,{anno:+E.am.slice(0,4),mese:+E.am.slice(5),data:add,tipo:'estratto',categoria:null,descrizione:'Estratto Fineco Credit',importo:r2(E.b.trim()&&!isNaN(b)&&b>0?b:tot),metodo:null,esce:CARTA})});
-  S.est={am:E.am,sel:{},b:''};render();toast(fut?`Estratto aggiornato: ${eur(tot)}`:`Addebito di ${amNome(E.am)} confermato`);
+// in quale addebito esce una spesa con la carta: lo sceglie sempre Michele, solo tra quelli possibili
+function sheetAddebito(k){const o=flussi().find(x=>x.k===k);if(!o||!o.acq)return;const fo=inForse(S.D,o,today()),op=opzioniAddebito(S.D,o),ora=o.data.slice(0,8)+pad(ADD_CARTA),ogg=isoToday();
+  openSheet(o.t,`<p style="margin:0">${giornoMese(o.acq)}${o.s?' · '+esc(o.s):''} · <strong class="num">${eur(Math.abs(o.importo))}</strong>${fo?' <span class="chip warn">IN FORSE</span>':''}</p><p class="note">In quale addebito esce? Nell'app Fineco lo vedi dall'estratto conto che contiene il movimento.</p><div class="choice">${op.map(d=>`<button class="pill-btn ${d===ora?'':'soft'}" data-r="${d}">${giornoMese(d)}${d===ora?(fo?' · previsto':' · ora è qui'):''}${d<ogg?' · già passato':''}</button>`).join('')}${fo?'<button class="link" data-r="0" style="align-self:center">Non ancora contabilizzata</button>':''}</div><p class="note">Resta nel Registro e nel budget: cambia solo il giorno in cui esce dal conto.</p>`,(el,close)=>{
+  el.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const d=b.dataset.r;close();if(d==='0'||(d===ora&&!fo))return;await batch(()=>spostaUscita(o,d));toast(`${o.t}: esce il ${giornoMese(d)}`)})},{compact:true})}
+async function estSalva(){const {E,add,dentro,tot}=estCalc(),b=num(E.b),ha=!!E.b.trim()&&!isNaN(b)&&b>0;if(add>isoToday())return;
+  if(ha&&Math.abs(b-tot)>0.004&&!await confirmBox('Gli importi non coincidono',`Le spese segnate fanno ${eur(tot)}, la banca dice ${eur(b)}. Se confermi, dal conto esce l'importo della banca, ma prima conviene cercare la spesa che manca o che è di troppo. Confermo lo stesso?`,'Conferma'))return;
+  // le spese di questo addebito vengono fissate: quelle registrate più tardi andranno nel prossimo, senza sparire
+  await batch(async()=>{for(const o of dentro)if(!o.fissa&&['mov','ist','spo'].includes(o.tipo==='spesa'||o.tipo==='reso'?'mov':o.tipo))await spostaUscita(o,add);
+    await put('movimenti/estratto-'+E.am,{anno:+E.am.slice(0,4),mese:+E.am.slice(5),data:add,tipo:'estratto',categoria:null,descrizione:'Estratto Fineco Credit',importo:r2(ha?b:tot),metodo:null,esce:CARTA})});
+  S.est={am:E.am,b:''};render();toast(`Addebito di ${amNome(E.am)} confermato: ${eur(ha?b:tot)}`);
 }
 
 // ---------- fogli ----------
@@ -2259,7 +2265,7 @@ function sheetSposta(id){const s=id?S.D.cassa.find(x=>x.id===id):null;let da=s?f
    <p class="note" id="sp-n"></p>
    <div class="actions">${s?'<button class="pill-btn danger" type="button" id="sp-del">Elimina</button>':''}<button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
     const $=q=>el.querySelector(q);const sy=()=>{el.querySelectorAll('[data-da]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.da===da));el.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.a===a));
-      const d=$('#sp-d').value;$('#sp-n').textContent=!okIso(d)?'Scegli una data.':contoDi(da)===a&&da!==CARTA?'Scegli due conti diversi.':`${contoDi(da)} scende il ${giornoMese(da===CARTA?addebitoCarta(d):d)}${a==='Contanti'?'. I contanti non sono un conto: spariscono dai saldi.':`, ${a} sale il ${giornoMese(d)}.`} Il budget non cambia.`};sy();
+      const d=$('#sp-d').value;$('#sp-n').textContent=!okIso(d)?'Scegli una data.':contoDi(da)===a&&da!==CARTA?'Scegli due conti diversi.':`${contoDi(da)} scende il ${giornoMese(da===CARTA?addebitoLibero(S.D,d):d)}${a==='Contanti'?'. I contanti non sono un conto: spariscono dai saldi.':`, ${a} sale il ${giornoMese(d)}.`} Il budget non cambia.`};sy();
     el.querySelectorAll('[data-da]').forEach(b=>b.onclick=()=>{da=b.dataset.da;sy()});el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{a=b.dataset.a;sy()});$('#sp-d').onchange=sy;
     $('#f-sp').onsubmit=async e=>{e.preventDefault();const v=num($('#sp-i').value),d=$('#sp-d').value,c=$('#sp-c')?num($('#sp-c').value):NaN;
       if(!(v>0)){toast('Scrivi un importo maggiore di zero');return}if(!okIso(d)){toast('Scegli una data');return}if(contoDi(da)===a&&da!==CARTA){toast('Scegli due conti diversi');return}
@@ -2303,7 +2309,7 @@ function cassaBox(box,o){
   const I=o.init||{};let esce=I.esce||null,aperto=false,ric='No',l0=leggiPiano(I.uscita),righe=l0.length>1?l0.map(x=>({data:x.data,v:x.v})):null,man=l0.length===1?l0[0].data:null,man0=man,fer=!!I.feriale;
   const auto=()=>{const m=o.metodo()||'',k=memEsce()[m];return FONTI.includes(k)?k:fonteDa(null,m)};
   const f=()=>esce||auto(),sp=()=>o.tipo()==='spesa',prv=()=>o.tipo()==='prevista';
-  const base=()=>{const d=okIso(o.data())?o.data():isoToday();return f()===CARTA&&o.tipo()!=='spot'?addebitoCarta(d):d};
+  const base=()=>{const d=okIso(o.data())?o.data():isoToday();return f()===CARTA&&o.tipo()!=='spot'?addebitoLibero(S.D,d):d};
   box.innerHTML=`<div class="lq-cs"><button type="button" class="lq-sum" aria-expanded="false"><span class="grow"></span><span class="lk">Modifica</span></button><div class="lq-body" hidden>
    <div class="catpick" role="group" aria-label="Conto">${FONTI.map(x=>`<button type="button" data-esce="${x}">${x}</button>`).join('')}</div>
    <div class="field c-ric"><label>Ricaricato apposta da</label><div class="seg" role="group" aria-label="Ricaricato apposta da"><button type="button" data-ric="No">No</button><button type="button" data-ric="Fineco Debit">Debit</button><button type="button" data-ric="Fineco Credit">Credit</button></div></div>
@@ -2331,7 +2337,7 @@ function cassaBox(box,o){
   $('#c-n').onchange=e=>{const n=+e.target.value;if(n===1)righe=null;else rate(n);man=null;draw()};
   $('#c-d').onchange=e=>{man=e.target.value||null;draw()};
   draw();
-  return {get:calc,refresh:()=>draw(),apri:()=>{aperto=true;draw()},metodo:()=>{if(o.nuovo){esce=null;man=null;if(!metDiretto(o.metodo())&&!memEsce()[o.metodo()||''])aperto=true}draw()},importo:()=>{if(righe&&o.nuovo)rate(righe.length);draw()}};
+  return {get:calc,refresh:()=>draw(),data:()=>{man=null;draw()},apri:()=>{aperto=true;draw()},metodo:()=>{if(o.nuovo){esce=null;man=null;if(!metDiretto(o.metodo())&&!memEsce()[o.metodo()||''])aperto=true}draw()},importo:()=>{if(righe&&o.nuovo)rate(righe.length);draw()}};
 }
 
 const DEFAULT_URL='https://script.google.com/macros/s/AKfycbzmAef7RJdhtM9Dn0NoSxx6912wUaCX35xGAJ1U8Yl8ChiYU-QmF8G0JEFm39SzCC0_/exec';

@@ -178,25 +178,39 @@ async function scenario(browser, sc) {
     await page.click('#f-add button[type=submit]');
     await page.waitForTimeout(900);
     if (!data.movimenti.some(x => x.tipo === 'spostamento' && x.importo === 40 && x.verso === 'Revolut')) fail(sc.name, 'ricarica apposta: manca lo spostamento');
-    // estratto: tolgo una spesa e salvo, la data di uscita cambia e il budget no
-    await page.evaluate(() => { const f = flussi().find(o => o.t === 'Prova rate'); apriEstratto(f.data.slice(0, 7)); });
-    await page.waitForTimeout(200);
+    // estratto: tocco una spesa, scelgo l'addebito; il budget non cambia
+    const budPrima = await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi));
+    await page.evaluate(async () => { const d = isoToday().slice(0, 7) + '-07'; await put('movimenti/maglia', { anno: +d.slice(0, 4), mese: +d.slice(5, 7), data: d, tipo: 'spostamento', importo: 12, descrizione: 'Prova addebito', esce: 'Fineco Credit', verso: 'Contanti' }); apriEstratto(addebitoCarta(d).slice(0, 7)); });
+    await page.waitForTimeout(700);
     await check('estratto con spese');
-    await page.locator('.lq-ck', { hasText: 'Prova rate' }).first().click();
-    await page.click('[data-act=estok]');
-    await page.waitForTimeout(900);
-    const dopoR = data.movimenti.find(x => x.descrizione === 'Prova rate');
-    if (dopoR.uscita === rate.data.uscita) fail(sc.name, 'estratto: la spesa tolta non ha cambiato data');
+    await page.locator('.lq-ck', { hasText: 'Prova addebito' }).first().click();
+    if (await page.locator('.sheet [data-r^="20"]').count() !== 2) fail(sc.name, 'scelta dell\'addebito: attese 2 date possibili');
+    await page.locator('.sheet [data-r^="20"]').nth(1).click();
+    await page.waitForTimeout(700);
+    const mg = data.movimenti.find(x => x.id === 'maglia');
+    if (mg.uscita !== await page.evaluate(() => piuMesi(S.est.am + '-10', 1) + '=tot')) fail(sc.name, 'scelta dell\'addebito non salvata: ' + mg.uscita);
+    if (budPrima !== await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi))) fail(sc.name, 'l\'estratto ha cambiato il budget');
     // in forse: spesa del 27 del mese con la carta, la fisso all'addebito dopo
     const am27 = await page.evaluate(async () => { const d = isoToday().slice(0, 7) + '-27'; await put('movimenti/forse1', { anno: +d.slice(0, 4), mese: +d.slice(5, 7), data: d, tipo: 'spesa', categoria: 'svago', descrizione: 'Prova forse', importo: 33, metodo: 'Credit', esce: 'Fineco Credit' }); const am = addebitoCarta(d).slice(0, 7); apriEstratto(am); return am; });
     await page.waitForTimeout(700);
     await check('estratto con spesa in forse');
     if (!(await page.locator('.lq-ck', { hasText: 'IN FORSE' }).count())) fail(sc.name, 'manca l\'etichetta "in forse"');
     await page.locator('.lq-ck', { hasText: 'Prova forse' }).first().click();
-    await page.click('.sheet [data-r=due]');
+    await page.locator('.sheet [data-r^="20"]').nth(1).click();
     await page.waitForTimeout(700);
     const fz = data.movimenti.find(x => x.id === 'forse1');
     if (!fz.uscita || fz.uscita.slice(0, 7) <= am27) fail(sc.name, 'in forse: la scelta non è stata salvata: ' + fz.uscita);
+    // conferma dell'addebito il giorno 10: le spese vengono fissate, quella registrata dopo va nel prossimo
+    await page.evaluate(async () => { const m = isoToday().slice(0, 7), pr = piuMesi(m + '-10', -1).slice(0, 7); for (const [id, d, v] of [['cf1', pr + '-05', 21], ['cf2', pr + '-06', 22]]) await put('movimenti/' + id, { anno: +d.slice(0, 4), mese: +d.slice(5, 7), data: d, tipo: 'spesa', categoria: 'svago', descrizione: id, importo: v, metodo: 'Credit', esce: 'Fineco Credit' }); apriEstratto(m); });
+    await page.waitForTimeout(500);
+    await page.click('[data-act=estok]');
+    await page.waitForTimeout(700);
+    const amC = oggiIso.slice(0, 7), cfm = data.movimenti.find(x => x.id === 'estratto-' + amC);
+    if (!cfm || !(cfm.importo > 0)) fail(sc.name, 'conferma dell\'addebito non salvata');
+    if ((data.movimenti.find(x => x.id === 'cf1').uscita || '') !== amC + '-10=tot') fail(sc.name, 'conferma: spesa non fissata');
+    const tardi = await page.evaluate(async () => { const d = piuMesi(isoToday().slice(0, 7) + '-08', -1); await put('movimenti/tardi', { anno: +d.slice(0, 4), mese: +d.slice(5, 7), data: d, tipo: 'spesa', categoria: 'svago', descrizione: 'tardi', importo: 5, metodo: 'Credit', esce: 'Fineco Credit' }); return [flussi().find(o => o.id === 'tardi').data, piuMesi(isoToday().slice(0, 7) + '-10', 1)]; });
+    if (tardi[0] !== tardi[1]) fail(sc.name, 'spesa registrata dopo la conferma: ' + tardi);
+    await check('estratto confermato');
     // moduli esistenti con il nuovo riquadro
     for (const f of ["sheetMov(S.D.movimenti.find(x=>x.tipo==='spesa'&&!x.gruppo).id)", "sheetGruppo(S.D.movimenti.find(x=>x.gruppo).gruppo)", "sheetPrev(S.D.previsioni[0].id)", "sheetFlusso(flussi().find(o=>o.tipo==='ist').k)"]) {
       await page.evaluate(f => { if (sheetClose) sheetClose(); (0, eval)(f); }, f);
