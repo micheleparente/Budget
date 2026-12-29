@@ -648,30 +648,31 @@ function dividi(t,n){const c=Math.round(t*100),b=Math.floor(c/n);return Array.fr
 function flussiCassa(D,oggi){
   const out=[],ogg=isoD(oggi),cats=(D.config&&D.config.categorie)||[];
   const simul=id=>{const c=cats.find(x=>x.id===id);return !!c&&c.tipo==='simulazione'};
-  const add=(f,o)=>{const conto=contoDi(f);if(!conto||!okIso(o.data)||!(Math.abs(o.importo)>0.004))return;out.push(Object.assign({conto,fonte:f},o,{importo:r2(o.importo)}))};
+  // simulazioni (come nel budget, contano): solo da domani in poi, mai nel saldo di oggi né nell'estratto da confermare con la banca
+  const add=(f,o)=>{const conto=contoDi(f);if(o.sim){if(o.data<ogg)return;o=Object.assign({},o,{data:o.data===ogg?piuGiorni(ogg,1):o.data,acq:null,prev:true,s:['simulazione',o.s].filter(x=>x&&x!=='prevista').join(' · ')})}if(!conto||!okIso(o.data)||!(Math.abs(o.importo)>0.004))return;out.push(Object.assign({conto,fonte:f},o,{importo:r2(o.importo)}))};
   // movimenti: le quote di una spesa ripartita sono UNA sola uscita
   const visti=new Set();
   (D.movimenti||[]).forEach(x=>{
-    if(simul(x.categoria))return;let tot=+x.importo,k='mov:'+x.id;
+    const sim=simul(x.categoria);let tot=+x.importo,k='mov:'+x.id;
     if(x.gruppo&&x.tipo==='spesa'){if(visti.has(x.gruppo))return;visti.add(x.gruppo);const q=D.movimenti.filter(y=>y.gruppo===x.gruppo);tot=+x.totale||q.reduce((a,y)=>a+(+y.importo),0);k='grp:'+x.gruppo}
     const f=fonteDa(x.esce,x.metodo),seg=x.tipo==='spesa'?-1:1,data=okIso(x.data)?x.data:x.anno+'-'+c2(x.mese)+'-01';
     const carta=f===CARTA&&x.tipo!=='spot';let p=leggiPiano(x.uscita);const fissa=p.length>0;
     if(!p.length)p=[{data:carta?addebitoLibero(D,data):data,v:null}];
-    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null,fissa,rate:p.length>1}));
+    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null,fissa,rate:p.length>1,sim}));
   });
   // previsioni non a budget
-  const pr=(D.previsioni||[]).filter(p=>!simul(p.categoria));
+  const pr=D.previsioni||[];
   [...new Set(pr.map(p=>p.anno))].forEach(anno=>istanze({previsioni:pr},anno,oggi).forEach(i=>{
     const p=i.p;if(leggiPiano(p.cassa).length)return;const f=fonteDa(p.esce,p.metodo);
     let g=isoD(dataAddebito(anno,i.m,p.giorno||31));if(p.feriale)g=feriale(g);
     const man=leggiUscite(p.uscite)[i.m],carta=f===CARTA;
-    add(f,{data:man||(carta?addebitoLibero(D,g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,fissa:!!man,acq:carta?g:null,prev:i.stato!=='effettivo'})}));
+    add(f,{data:man||(carta?addebitoLibero(D,g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,fissa:!!man,acq:carta?g:null,prev:i.stato!=='effettivo',sim:simul(p.categoria)})}));
   // previsioni con uscite reali diverse dal budget (es. assicurazione: 50 al mese nel budget, due pagamenti veri)
-  pr.forEach(p=>{const f=fonteDa(p.esce,p.metodo),l=leggiPiano(p.cassa);l.forEach((q,i)=>{const carta=f===CARTA;add(f,{data:carta?addebitoCarta(q.data):q.data,importo:-(q.v||0),t:p.descrizione,s:l.length>1?`pagamento ${i+1} di ${l.length}`:'',k:'pia:'+p.id+':'+i,tipo:'pia',id:p.id,idx:i,acq:carta?q.data:null,prev:q.data>ogg})})});
+  pr.forEach(p=>{const f=fonteDa(p.esce,p.metodo),l=leggiPiano(p.cassa);l.forEach((q,i)=>{const carta=f===CARTA;add(f,{data:carta?addebitoCarta(q.data):q.data,importo:-(q.v||0),t:p.descrizione,s:l.length>1?`pagamento ${i+1} di ${l.length}`:'',k:'pia:'+p.id+':'+i,tipo:'pia',id:p.id,idx:i,acq:carta?q.data:null,prev:q.data>ogg,sim:simul(p.categoria)})})});
   // budget: la parte non ancora spesa esce a fine mese
   const bud={};pr.filter(p=>p.tipo==='budget').forEach(p=>{for(let m=1;m<=12;m++){const v=p.importi&&p.importi[m-1];if(v==null||budgetChiuso(p,m)||monthState(p.anno,m,oggi)==='chiuso')continue;const k=p.anno+'-'+m+'-'+p.categoria;(bud[k]=bud[k]||{p,m,v:0}).v+=+v}});
   Object.values(bud).forEach(({p,m,v})=>{const reale=(D.movimenti||[]).filter(x=>x.anno===p.anno&&x.mese===m&&x.categoria===p.categoria).reduce((a,x)=>a+(x.tipo==='spesa'?+x.importo:x.tipo==='reso'?-x.importo:0),0);
-    const f=fonteDa(p.esce,p.metodo),g=isoD(dataAddebito(p.anno,m,31)),carta=f===CARTA;add(f,{data:carta?addebitoCarta(g):g,importo:-Math.max(0,r2(v-reale)),t:p.descrizione,s:'budget non ancora speso',k:'bud:'+p.id+':'+m,tipo:'bud',id:p.id,m,acq:carta?g:null,prev:true})});
+    const f=fonteDa(p.esce,p.metodo),g=isoD(dataAddebito(p.anno,m,31)),carta=f===CARTA;add(f,{data:carta?addebitoCarta(g):g,importo:-Math.max(0,r2(v-reale)),t:p.descrizione,s:'budget non ancora speso',k:'bud:'+p.id+':'+m,tipo:'bud',id:p.id,m,acq:carta?g:null,prev:true,sim:simul(p.categoria)})});
   // stipendi: data di accredito, altrimenti stima (il 9 del mese dopo; 13ª e 14ª il 18)
   const aa=(D.stipendi||[]).map(x=>x.anno);if(aa.length)for(let a=Math.min(...aa);a<=Math.max(...aa)+1;a++)Object.entries(nettiAnno(D,a)).forEach(([mm,n])=>{const m=+mm,conf=n.stato==='confermato';
     let g=conf&&n.doc&&okIso(n.doc.data)?n.doc.data:null;const vera=!!g;if(!g)g=feriale(m<=12?isoD(new Date(a,m,9)):a+(m===13?'-12-18':'-07-18'));

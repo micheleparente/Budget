@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const leggi = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8').split('if(typeof module')[0];
 const C = {}; vm.createContext(C);
-vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,puntoBasso,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,addebitoLibero,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
+vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{isoD,feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,puntoBasso,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,addebitoLibero,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
 const imp12 = v => Array(12).fill(v), solo = (m, v) => imp12(null).map((x, i) => i === m - 1 ? v : x);
 const oggi = new Date(2027, 0, 5, 10);
 const base = (e = {}) => Object.assign({ config: { categorie: [{ id: 'b', nome: 'B', tipo: 'variabile', ordine: 1 }, { id: 'sim', nome: 'Sim', tipo: 'simulazione', ordine: 2 }], riporti: {} }, movimenti: [], previsioni: [], stipendi: [], cassa: [] }, e);
@@ -57,10 +57,20 @@ test('spostamento con Fineco Credit: Revolut sale subito, Fineco scende il 10 de
   assert.equal(C.saldoAl(D, F, 'Fineco', '2027-02-10'), 950);
   assert.equal(C.cartaAl(F, '2027-01-05'), 50);
 });
-test('AMEX e contanti non toccano i conti; PayPal esce da dove dico io; le simulazioni non contano', () => {
-  const D = base({ movimenti: [spesa('2027-01-02', 10, { metodo: 'AMEX' }), spesa('2027-01-02', 11, { metodo: 'Contanti' }), spesa('2027-01-02', 12, { metodo: 'PayPal', esce: 'Revolut' }), spesa('2027-01-02', 13, { categoria: 'sim' })] });
+test('AMEX e contanti non toccano i conti; PayPal esce da dove dico io', () => {
+  const D = base({ movimenti: [spesa('2027-01-02', 10, { metodo: 'AMEX' }), spesa('2027-01-02', 11, { metodo: 'Contanti' }), spesa('2027-01-02', 12, { metodo: 'PayPal', esce: 'Revolut' })] });
   const F = C.flussiCassa(D, oggi);
   assert.equal(F.length, 1); assert.equal(F[0].conto, 'Revolut');
+});
+test('simulazioni: contano nel futuro con tutte le rate, mai nel saldo di oggi né nell\'estratto', () => {
+  const s = (d, v, e) => spesa(d, v, Object.assign({ categoria: 'sim' }, e)), og = C.isoD(oggi);
+  const F = C.flussiCassa(base({ movimenti: [s('2027-01-12', 590, { metodo: 'PayPal', esce: 'Fineco Debit', uscita: '2027-01-12=196.67|2027-02-12=196.67|2027-03-12=196.66' })] }), oggi);
+  eq(piani(F), [['2027-01-12', -196.67], ['2027-02-12', -196.67], ['2027-03-12', -196.66]]);
+  assert.ok(F.every(o => o.sim && /^simulazione/.test(o.s)));
+  assert.equal(C.flussiCassa(base({ movimenti: [s('2026-01-10', 50)] }), oggi).length, 0);
+  assert.ok(C.flussiCassa(base({ movimenti: [s(og, 50)] }), oggi)[0].data > og);
+  const G = C.flussiCassa(base({ movimenti: [s('2027-06-05', 70, { metodo: 'Fineco Credit' })] }), oggi);
+  eq(piani(G), [['2027-07-10', -70]]); assert.equal(C.estrattoDi(G, '2027-07').length, 0);
 });
 test('previsioni: giorno lavorativo dopo, carta, data corretta per un mese, pagamenti diversi dal budget', () => {
   const p = (id, e) => Object.assign({ id, anno: 2027, categoria: 'b', descrizione: id, tipo: 'certo', giorno: 25, metodo: 'C/C Fineco', importi: solo(4, 300), effettivi: {} }, e);
