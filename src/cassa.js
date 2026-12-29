@@ -71,6 +71,9 @@ function flussiCassa(D,oggi){
 // saldo a fine giornata: ultimo saldo inserito + movimenti successivi. null = nessun saldo inserito fino a quel giorno
 function saldoBase(D,conto,iso){return (D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto&&okIso(x.data)&&x.data<=iso).sort((a,b)=>b.data.localeCompare(a.data))[0]||null}
 function saldoAl(D,F,conto,iso){const b=saldoBase(D,conto,iso);return b?r2(F.filter(o=>o.conto===conto&&o.data>b.data&&o.data<=iso).reduce((a,o)=>a+o.importo,+b.importo)):null}
+// giorno e saldo più basso tra due date comprese (il primo giorno, se più giorni hanno lo stesso saldo)
+function puntoBasso(D,F,conto,da,a){let b=null;const base=(D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto).map(x=>x.data);
+  [...new Set([da,...base,...F.filter(o=>o.conto===conto).map(o=>o.data)])].filter(d=>d>=da&&d<=a).sort().forEach(d=>{const v=saldoAl(D,F,conto,d);if(v!=null&&(!b||v<b.v-0.004))b={v,data:d}});return b}
 // acquisti e ricariche con la carta già fatti ma non ancora addebitati
 function cartaAl(F,iso){return r2(-F.filter(o=>o.acq&&o.tipo!=='adj'&&o.acq<=iso&&o.data>iso).reduce((a,o)=>a+o.importo,0))}
 function estrattoDi(F,am){return F.filter(o=>o.acq&&o.tipo!=='adj'&&o.data.slice(0,7)===am).sort((a,b)=>a.acq.localeCompare(b.acq))}
@@ -94,4 +97,4 @@ function estrattoForbice(D,F,am,oggi){let min=0,max=0,n=0;F.forEach(o=>{const f=
     if(f&&(dentro||f.uno.slice(0,7)===am||f.due.slice(0,7)===am)){n++;min+=Math.min(0,-o.importo);max+=Math.max(0,-o.importo)}else if(dentro){min-=o.importo;max-=o.importo}});return {min:r2(min),max:r2(max),n}}
 function cartaDaConfermare(D,F,oggi){const o=isoD(oggi),am=o.slice(0,7);if(o<am+'-'+c2(ADD_CARTA)||estrattoConfermato(D,am))return null;const b=saldoBase(D,'Fineco',o),prima=(D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce==='Fineco').some(x=>x.data<am+'-'+c2(ADD_CARTA));if(!b||!prima)return null;
   const l=estrattoDi(F,am);return l.length?{am,tot:r2(-l.reduce((a,x)=>a+x.importo,0))}:null}
-if(typeof module!=='undefined')module.exports={feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,piuGiorni};
+if(typeof module!=='undefined')module.exports={feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,puntoBasso,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,piuGiorni};

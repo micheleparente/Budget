@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const leggi = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8').split('if(typeof module')[0];
 const C = {}; vm.createContext(C);
-vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,addebitoLibero,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
+vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,puntoBasso,cartaAl,estrattoDi,estrattoVicini,opzioniAddebito,addebitoLibero,inForse,estrattoForbice,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
 const imp12 = v => Array(12).fill(v), solo = (m, v) => imp12(null).map((x, i) => i === m - 1 ? v : x);
 const oggi = new Date(2027, 0, 5, 10);
 const base = (e = {}) => Object.assign({ config: { categorie: [{ id: 'b', nome: 'B', tipo: 'variabile', ordine: 1 }, { id: 'sim', nome: 'Sim', tipo: 'simulazione', ordine: 2 }], riporti: {} }, movimenti: [], previsioni: [], stipendi: [], cassa: [] }, e);
@@ -148,4 +148,15 @@ test('nessun euro si perde o si raddoppia: i flussi sommano sempre alle spese re
     for (const c of Object.keys(tot)) assert.equal(Math.round(F.filter(o => o.conto === c).reduce((a, o) => a + o.importo, 0) * 100), tot[c], `giro ${giro}, ${c}`);
     F.filter(o => o.acq && !o.rate).forEach(o => assert.ok(o.data > o.acq, 'addebito prima dell\'acquisto'));
   }
+});
+
+test('punto più basso del mese: giorno e saldo, il primo se ci sono pari', () => {
+  const D = base({ cassa: [saldo('2026-12-31', 500)], movimenti: [spesa('2027-01-03', 200), spesa('2027-01-20', 100), { ...spesa('2027-01-09', 1000), tipo: 'spot' }, spesa('2027-02-01', 1150)] });
+  const F = C.flussiCassa(D, oggi);
+  eq(C.puntoBasso(D, F, 'Fineco', '2027-01-01', '2027-01-31'), { v: 300, data: '2027-01-03' });
+  eq(C.puntoBasso(D, F, 'Fineco', '2027-01-10', '2027-01-31'), { v: 1200, data: '2027-01-20' }); // da oggi in poi
+  eq(C.puntoBasso(D, F, 'Fineco', '2027-02-01', '2027-02-28'), { v: 50, data: '2027-02-01' });
+  eq(C.puntoBasso(D, F, 'Fineco', '2027-03-01', '2027-03-31'), { v: 50, data: '2027-03-01' });
+  assert.equal(C.puntoBasso(D, F, 'Fineco', '2026-11-01', '2026-11-30'), null);
+  assert.equal(C.puntoBasso(D, F, 'BBVA', '2027-01-01', '2027-01-31'), null);
 });

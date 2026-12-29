@@ -181,6 +181,17 @@ async function scenario(browser, sc) {
     await page.waitForTimeout(900);
     const saldo = c => page.evaluate(c => saldoAl(S.D, flussi(), c, piuGiorni(isoToday(), 0)), c);
     if (await saldo('Fineco') !== 1450) fail(sc.name, `saldo Fineco ${await saldo('Fineco')} invece di 1450`);
+    if (!(await page.locator('#view', { hasText: 'Punto più basso di' }).count())) fail(sc.name, 'Liquidità: manca il punto più basso del mese');
+    // Home: la riga segue il mese scelto in alto
+    await page.evaluate(() => { location.hash = '#home'; }); await page.waitForTimeout(120);
+    const riga = () => page.locator('[data-act=lqapri]').innerText();
+    if (!/Oggi · a fine/.test(await riga())) fail(sc.name, 'Home, mese in corso: ' + await riga());
+    await page.evaluate(() => { S.anno++; S.mese = 2; render(); });
+    if (!/Fine Febbraio · /.test(await riga())) fail(sc.name, 'Home, mese futuro: ' + await riga());
+    await check('home mese futuro con saldi');
+    await page.click('[data-act=lqapri]'); await page.waitForTimeout(150);
+    if (!(await page.locator('#view', { hasText: 'Punto più basso di Febbraio' }).count())) fail(sc.name, 'dalla Home non si apre il mese scelto');
+    await page.evaluate(() => { S.anno--; S.mese = today().getMonth() + 1; LQ().iso = isoToday(); render(); });
     const primaBud = await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi));
     await page.click('.lq-act [data-act=lqspost]'); await fuoco('#sp-i');
     await page.fill('#sp-i', '50'); await page.click('[data-da="Fineco Credit"]'); await page.click('[data-a="Revolut"]');

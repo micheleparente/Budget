@@ -648,6 +648,9 @@ function flussiCassa(D,oggi){
 // saldo a fine giornata: ultimo saldo inserito + movimenti successivi. null = nessun saldo inserito fino a quel giorno
 function saldoBase(D,conto,iso){return (D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto&&okIso(x.data)&&x.data<=iso).sort((a,b)=>b.data.localeCompare(a.data))[0]||null}
 function saldoAl(D,F,conto,iso){const b=saldoBase(D,conto,iso);return b?r2(F.filter(o=>o.conto===conto&&o.data>b.data&&o.data<=iso).reduce((a,o)=>a+o.importo,+b.importo)):null}
+// giorno e saldo più basso tra due date comprese (il primo giorno, se più giorni hanno lo stesso saldo)
+function puntoBasso(D,F,conto,da,a){let b=null;const base=(D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto).map(x=>x.data);
+  [...new Set([da,...base,...F.filter(o=>o.conto===conto).map(o=>o.data)])].filter(d=>d>=da&&d<=a).sort().forEach(d=>{const v=saldoAl(D,F,conto,d);if(v!=null&&(!b||v<b.v-0.004))b={v,data:d}});return b}
 // acquisti e ricariche con la carta già fatti ma non ancora addebitati
 function cartaAl(F,iso){return r2(-F.filter(o=>o.acq&&o.tipo!=='adj'&&o.acq<=iso&&o.data>iso).reduce((a,o)=>a+o.importo,0))}
 function estrattoDi(F,am){return F.filter(o=>o.acq&&o.tipo!=='adj'&&o.data.slice(0,7)===am).sort((a,b)=>a.acq.localeCompare(b.acq))}
@@ -1902,6 +1905,7 @@ document.addEventListener('click',async e=>{
     case 'simok':simConfirm();break;
     case 'export':esporta();break;
     case 'lqconto':LQ().conto=k;render();break;
+    case 'lqapri':LQ().iso=k;LQ().conto='Fineco';break;
     case 'lqday':LQ().iso=k;render();break;
     case 'lqoggi':LQ().iso=isoToday();render();break;
     case 'lqmese':{const L=LQ(),n=piuMesi(L.iso.slice(0,7)+'-01',+k),o=isoToday();L.iso=n.slice(0,7)===o.slice(0,7)?o:n;render();break}
@@ -2165,8 +2169,15 @@ const EYE_=()=>S.priv?'<path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 
 function lqHd(titolo,back){return `<div class="hh"><a class="icon-btn" href="#${back}" aria-label="Indietro" style="color:inherit">${ICON.prev}</a><h1 class="lq-h1">${titolo}</h1><button class="icon-btn" data-act="priv" aria-pressed="${S.priv}" aria-label="${S.priv?'Mostra gli importi':'Nascondi gli importi'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EYE_()}</svg></button></div>`}
 
 // Home: riga "Liquidità Fineco" e avviso per l'estratto della carta
-function lqHomeRow(row){const F=flussi(),o=isoToday(),s=saldoAl(S.D,F,'Fineco',o);
-  return row('Liquidità Fineco',s==null?'Tocca per inserire i saldi di partenza':'Oggi · al netto della carta '+eur(r2(s-cartaAl(F,o))),s==null?'—':eur(s),s!=null&&s<0?'neg':'','#liquidita')}
+// segue il mese scelto in alto: mese in corso = saldo di oggi e fine mese; mesi futuri = fine mese con entrate e uscite
+function lqHomeRow(row){const F=flussi(),o=isoToday(),am=S.anno+'-'+pad(S.mese),fine=isoD(dataAddebito(S.anno,S.mese,31)),qui=am===o.slice(0,7),nome=MESI[S.mese-1],vf=saldoAl(S.D,F,'Fineco',fine);
+  let v,sub;
+  if(!S.D.cassa.some(x=>x.tipo==='saldo'&&x.esce==='Fineco')){v=null;sub='Tocca per inserire i saldi di partenza'}
+  else if(qui){v=saldoAl(S.D,F,'Fineco',o);sub=`Oggi · a fine ${nome} ${eur(vf)}`}
+  else if(vf==null){v=null;sub=`Fine ${nome} · nessun saldo inserito`}
+  else if(fine<o){v=vf;sub=`Fine ${nome}`}
+  else{v=vf;const l=F.filter(x=>x.conto==='Fineco'&&x.data.slice(0,7)===am),som=f=>r2(l.filter(f).reduce((a,x)=>a+x.importo,0));sub=`Fine ${nome} · ${sgn(som(x=>x.importo>0))} ${sgn(som(x=>x.importo<0))}`}
+  return row('Liquidità Fineco',sub,v==null?'—':eur(v),v!=null&&v<0?'neg':'','#liquidita').replace('href="#liquidita"',`href="#liquidita" data-act="lqapri" data-k="${qui?o:fine}"`)}
 function lqAvviso(){const c=cartaDaConfermare(S.D,flussi(),today());return c?`<button class="dc-badge hh-badge" data-act="lqcarta" data-k="${c.am}">Fineco Credit da confermare · ${eur(c.tot)}</button>`:''}
 
 function vLiquidita(){
@@ -2179,18 +2190,19 @@ function vLiquidita(){
   const righe=altri.map(o=>`<button class="item ${o.prev?'is-prev':''}" data-act="lqflusso" data-k="${esc(o.k)}"><span class="grow"><span class="t">${esc(o.t)}</span><span class="s">${esc([o.fonte==='C/C Fineco'&&o.importo>0?'':o.fonte,o.s].filter(Boolean).join(' · '))}</span></span><span class="amt num ${o.importo>0?'pos':''}">${sgn(o.importo)}</span></button>`);
   if(carta.length){const c=estrattoConfermato(S.D,am),n=carta.filter(o=>o.tipo!=='adj').length,fb=c?{n:0}:estrattoForbice(S.D,F,am,today());righe.push(`<button class="item ${c?'':'is-prev'}" data-act="lqcarta" data-k="${am}"><span class="grow"><span class="t">Fineco Credit</span><span class="s">${n} ${n===1?'voce':'voci'} · ${c?'confermato':'da confermare'}${fb.n?` · in forse: da ${eur(fb.min)} a ${eur(fb.max)}`:''}</span></span><span class="amt num">${sgn(r2(carta.reduce((a,o)=>a+o.importo,0)))}</span></button>`)}
   const saldi=basi.filter(x=>x.data===L.iso).map(x=>`<div class="item"><span class="grow"><span class="t">Saldo inserito da te</span><span class="s">a fine giornata</span></span><span class="amt num">${eur(+x.importo)}</span></div>`);
-  // punto più basso nei prossimi 3 mesi
-  let low='';if(saldoAl(S.D,F,L.conto,ogg)!=null){const fine=piuMesi(ogg,3);let b={v:saldoAl(S.D,F,L.conto,ogg),d:ogg};[...new Set(mie.filter(o=>o.data>ogg&&o.data<=fine).map(o=>o.data))].forEach(d=>{const v=saldoAl(S.D,F,L.conto,d);if(v<b.v-0.004)b={v,d}});
-    low=`<section class="card tight"><button class="item" data-act="lqday" data-k="${b.d}"><span class="grow"><span class="t">Punto più basso</span><span class="s">Prossimi 3 mesi · ${b.d===ogg?'oggi':giornoMese(b.d)}</span></span><span class="amt num ${b.v<0?'neg':''}">${eur(b.v)}</span></button></section>`}
-  const sotto=s==null?(prima?`Il primo saldo inserito è del ${giornoMese(prima)}`:'Manca il saldo di partenza'):L.conto==='Fineco'?'Al netto della carta '+eur(r2(s-cartaAl(F,L.iso))):'Saldo del conto '+L.conto;
+  // punto più basso del mese che si sta guardando (nel mese in corso: da oggi in poi, così serve per regolarsi)
+  const inizio=am+'-01',fineM=am+'-'+pad(dim),qui=am===ogg.slice(0,7),b=puntoBasso(S.D,F,L.conto,qui?ogg:inizio,fineM);
+  const low=b?`<section class="card tight"><div class="list"><button class="item" data-act="lqday" data-k="${b.data}"><span class="grow"><span class="t">Punto più basso di ${MESI[m-1]}</span><span class="s">${b.data===ogg?'Oggi':dataLunga(b.data)}${qui?' · da oggi in poi':''}</span></span><span class="amt num ${b.v<0?'neg':''}">${eur(b.v)}</span></button></div></section>`:'';
+  const sotto=s==null?(prima?`Il primo saldo inserito è del ${giornoMese(prima)}`:'Manca il saldo di partenza'):L.conto==='Fineco'?'Tolta la Fineco Credit: '+eur(r2(s-cartaAl(F,L.iso))):'Saldo del conto '+L.conto;
   const av=cartaDaConfermare(S.D,F,today());
   return lqHd('Liquidità','home')+syncBanner()+
    `<div class="seg" role="group" aria-label="Conto">${CONTI.map(c=>`<button data-act="lqconto" data-k="${c}" aria-pressed="${c===L.conto}">${c}</button>`).join('')}</div>`+
    (av?`<button class="banner warn" data-act="lqcarta" data-k="${av.am}"><span><strong>Fineco Credit da confermare</strong> · addebito del ${ADD_CARTA} ${MESI[+av.am.slice(5)-1]}, ${eur(av.tot)}</span>${ICON.chev}</button>`:'')+
    `<div class="lq-top"><span class="lbl">${L.iso===ogg?'Oggi, ':''}${dataLunga(L.iso)}${L.iso>ogg?' · previsione':''}</span><span class="big num ${s!=null&&s<0?'neg':''}">${s==null?'—':eur(s)}</span><span class="lbl num">${sotto}</span></div>`+
    (basi.length?'':`<section class="card"><h2>Da dove partiamo</h2><p class="note">Apri l'app di ${L.conto} e scrivi il saldo che vedi. Da quel giorno in poi l'app calcola tutto da sola.</p><button class="pill-btn" data-act="lqsaldi" style="justify-content:center">Inserisci i saldi</button></section>`)+
+   low+
    `<section class="card lq-cal"><div class="row-head"><button class="ghost" data-act="lqmese" data-k="-1" aria-label="Mese precedente">${ICON.prev}</button><h2>${MESI[m-1]} ${y}</h2><button class="ghost" data-act="lqmese" data-k="1" aria-label="Mese successivo">${ICON.next}</button></div><div class="lq-g lq-w" aria-hidden="true">${['Lu','Ma','Me','Gi','Ve','Sa','Do'].map(x=>`<span>${x}</span>`).join('')}</div><div class="lq-g">${'<span></span>'.repeat(off)}${gg}</div>${L.iso!==ogg?'<button class="link lq-oggi" data-act="lqoggi">Torna a oggi</button>':''}</section>`+
-   `<section class="card tight"><div class="list">${saldi.join('')+righe.join('')||'<p class="empty" style="padding:18px 8px">Nessun movimento in questo giorno</p>'}</div></section>`+low+
+   `<section class="card tight"><div class="list">${saldi.join('')+righe.join('')||'<p class="empty" style="padding:18px 8px">Nessun movimento in questo giorno</p>'}</div></section>`+
    `<div class="lq-act"><button class="pill-btn soft" data-act="lqspost">Spostamento</button><button class="pill-btn soft" data-act="lqcarta">Estratto conto</button><button class="pill-btn soft" data-act="lqsaldi">Saldi</button></div>`;
 }
 

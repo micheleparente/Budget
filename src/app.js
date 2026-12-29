@@ -1132,6 +1132,7 @@ document.addEventListener('click',async e=>{
     case 'simok':simConfirm();break;
     case 'export':esporta();break;
     case 'lqconto':LQ().conto=k;render();break;
+    case 'lqapri':LQ().iso=k;LQ().conto='Fineco';break;
     case 'lqday':LQ().iso=k;render();break;
     case 'lqoggi':LQ().iso=isoToday();render();break;
     case 'lqmese':{const L=LQ(),n=piuMesi(L.iso.slice(0,7)+'-01',+k),o=isoToday();L.iso=n.slice(0,7)===o.slice(0,7)?o:n;render();break}
