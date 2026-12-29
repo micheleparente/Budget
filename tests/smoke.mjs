@@ -130,6 +130,35 @@ async function scenario(browser, sc) {
     await page.waitForTimeout(100);
     const fine = await dove(); await swipe(1);
     if (await dove() !== fine || !(await page.locator('#view [data-act=mnext]').isDisabled())) fail(sc.name, 'oltre l\'ultimo anno la navigazione non si ferma');
+    // v89: tocchi rapidi sulla freccia, swipe ripreso a metà movimento, dati che arrivano durante lo swipe
+    const pulita = async l => { const r = await page.evaluate(() => ({ gh: document.querySelectorAll('.pg-ghost').length, tr: document.getElementById('view').style.transform, h: document.querySelector('#view .hh-m .ml, #view .monthnav h1').textContent.trim(), m: MESI[S.mese - 1], vero: (() => { const d = document.createElement('div'); d.innerHTML = viewFn()(); return d.innerText === undefined ? '' : d.textContent; })(), ora: document.getElementById('view').textContent }));
+      if (r.gh || r.tr) fail(sc.name, `${l}: movimento non concluso`); if (!r.h.startsWith(r.m)) fail(sc.name, `${l}: intestazione ${r.h} invece di ${r.m}`); if (r.vero !== r.ora) fail(sc.name, `${l}: contenuto diverso dal mese aperto`); };
+    for (const v of ['home', 'dashboard', 'registro']) {
+      await page.evaluate(([v, a]) => { S.anno = a; S.mese = 2; location.hash = '#' + v; render(); }, [v, Y]);
+      await page.waitForTimeout(400);
+      for (let i = 0; i < 4; i++) { await page.locator('#view [data-act=mnext]').dispatchEvent('click'); await page.waitForTimeout(60); }
+      await page.waitForTimeout(600);
+      if (await dove() !== `${Y}-6`) fail(sc.name, `${v}: 4 tocchi rapidi portano a ${await dove()}`);
+      await pulita(`${v}, tocchi rapidi`);
+      const r = await page.evaluate(async () => { const v = document.getElementById('view'), at = ms => new Promise(r => setTimeout(r, ms));
+        const ev = (el, n, x) => { const o = new Touch({ identifier: 1, target: el, clientX: x, clientY: 420 }); el.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [o], changedTouches: [o] })); };
+        const gesto = async (tieni) => { const el = v.children[2] || v.lastElementChild; ev(el, 'touchstart', 330); ev(el, 'touchmove', 300); await at(20); ev(el, 'touchmove', 200); if (tieni) { schedule(); await at(60); if (!document.querySelector('.pg-ghost')) return 'interrotto'; } await at(20); ev(el, 'touchmove', 100); ev(el, 'touchend', 100); };
+        await gesto(false); await at(70); const e = await gesto(true); await at(700); return e || S.mese; });
+      if (r !== 8) fail(sc.name, `${v}: due swipe ravvicinati da Giugno portano a ${r}`);
+      await pulita(`${v}, swipe ravvicinati`);
+    }
+    // v89: la pressione si vede (e sparisce) su righe, tasti e barra
+    await page.evaluate(() => { location.hash = '#home'; }); await page.waitForTimeout(150);
+    for (const q of ['#view .krow', '#view .qa button', '#view [data-act=mnext]', '#view .icon-btn', '.tabs a[data-v=registro]', '#fab']) {
+      const b = await page.locator(q).first().boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(90);
+      if (!(await page.locator(q).first().evaluate(e => e.classList.contains('prs')))) fail(sc.name, `pressione non visibile su ${q}`);
+      await page.mouse.move(b.x + b.width / 2, b.y - 40 > 0 ? b.y - 40 : b.y + 90); await page.waitForTimeout(320); await page.mouse.up();
+      if (await page.locator('.prs,.prs-out').count()) fail(sc.name, `la pressione resta accesa su ${q}`);
+      await page.evaluate(() => { if (sheetClose) sheetClose(); location.hash = '#home'; }); await page.waitForTimeout(60);
+    }
+    await page.locator('#view .krow[href="#registro"]').tap(); await page.waitForTimeout(250);
+    if (await page.evaluate(() => S.view) !== 'registro') fail(sc.name, 'tocco su Spese del mese: non apre il Registro');
     // il modulo mette il cursore sull'importo dopo 60 ms: aspetto, altrimenti il robot scrive nel campo sbagliato
     const fuoco = q => page.waitForFunction(q => document.activeElement === document.querySelector(q), q);
     await page.evaluate(() => { S.anno = new Date().getFullYear(); S.mese = new Date().getMonth() + 1; location.hash = '#home'; });

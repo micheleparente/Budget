@@ -73,7 +73,10 @@ function haDati(a){return S.D.previsioni.some(p=>p.anno===a)||S.D.movimenti.some
 function clean(o){const d=Object.assign({},o);delete d.id;return d}
 
 // ---------- render ----------
-let raf=0;function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})}
+let raf=0;// un aggiornamento dei dati che arriva mentre una pagina scorre o un tasto è premuto aspetta la fine del gesto
+let inAttesa=false;
+function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(SW.occupato()||PR.occupato()){inAttesa=true;return}render()})}
+function riprendi(){if(inAttesa){inAttesa=false;schedule()}}
 const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati','liquidita','estratto'];
 function tabOf(v){return v==='liquidita'||v==='estratto'?'home':v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
 function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula,stipmedio:vStipMedio,liquidita:vLiquidita,estratto:vEstratto}[S.view]||vHome}
@@ -81,11 +84,12 @@ function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:
 function htmlMese(d){const a=S.anno,o=S.mese,x=meseVicino(d);if(!x)return '';S.anno=x.anno;S.mese=x.mese;try{return viewFn()()}finally{S.anno=a;S.mese=o}}
 // mese a distanza d da quello aperto, passando da un anno all'altro; null oltre il primo o l'ultimo anno disponibile (gli stessi del selettore dell'anno)
 function meseVicino(d){const i=S.anno*12+S.mese-1+d,anno=Math.floor(i/12),l=anni();return anno<l[0]||anno>l[l.length-1]?null:{anno,mese:i%12+1}}
-function vaiMese(d){const x=meseVicino(d);if(!x)return;S.anno=x.anno;S.mese=x.mese;render()}
+function vaiMese(d){SW.vai(d)} // con scorrimento: vedi SW in fondo al file
 // la pagina scorre dentro #scr (così su iPhone non compare la barra di scorrimento)
 const SCR=()=>document.getElementById('scr')||document.scrollingElement;
 function render(){
   const v=document.getElementById('view');
+  SW.ferma();
   document.querySelectorAll('.tabs a').forEach(a=>a.setAttribute('aria-current',a.dataset.v===tabOf(S.view)?'page':'false'));
   if(!S.ready){v.innerHTML=stateScreen();return}
   if(!SYNC.api&&S.view!=='collega'){S.view='collega'}
@@ -94,6 +98,7 @@ function render(){
   try{v.innerHTML=viewFn()()}catch(e){console.error('Errore nella pagina '+S.view,e);v.innerHTML=errScreen(e);return}
   if(S.view==='home'&&cats().length)v.classList.add('fit'); // Home a pagina unica, senza scorrimento
   if(SYNC.api&&!S.chAsk&&chiusurePendenti().length){S.chAsk=true;let done=false;try{done=sessionStorage.getItem('budget-chask')==='1';sessionStorage.setItem('budget-chask','1')}catch(e){}if(!done)setTimeout(()=>{if(!document.querySelector('.sheet'))sheetChiusura()},900)}
+  PR.ritrova();SW.prepara();
 }
 function errScreen(e){
   const det=String((e&&e.message)||e||'').replace(/[<>&]/g,'');
@@ -1355,33 +1360,112 @@ function sheetGruppo(g){
   window.addEventListener('hashchange',()=>{set(false);last=0;acc=0});
 })();
 
-// ---------- swipe tra i mesi: come scorrere delle foto ----------
-(function(){
-  const v=document.getElementById('view');let t=null,gh=null;const GAP=24;
-  const calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ok=()=>['home','dashboard','registro','dettaglio'].includes(S.view)&&!sheetClose&&S.ready;
-  const clear=()=>{v.style.transition='';v.style.transform='';if(gh){gh.remove();gh=null}};
-  // pagina accanto (mese prima a sinistra, mese dopo a destra)
-  const ghost=d=>{if(gh&&gh._d===d)return gh;if(gh)gh.remove();const r=v.getBoundingClientRect();
-    gh=document.createElement('div');gh._d=d;gh.className=v.className+' pg-ghost';gh.setAttribute('aria-hidden','true');gh.innerHTML=htmlMese(d);
-    Object.assign(gh.style,{position:'absolute',top:(r.top+window.scrollY)+'px',left:(r.left+window.scrollX)+'px',width:r.width+'px',margin:'0',pointerEvents:'none'});
-    document.body.appendChild(gh);return gh};
-  const place=(dx,anim)=>{const w=v.offsetWidth+GAP;const tr=anim?'transform .32s cubic-bezier(.2,.8,.2,1)':'none';v.style.transition=tr;v.style.transform=`translateX(${dx}px)`;
-    if(gh){gh.style.transition=tr;gh.style.transform=`translateX(${dx+gh._d*w}px)`}};
-  v.addEventListener('touchstart',e=>{t=null;if(e.touches.length!==1||!ok())return;if(e.target.closest('.chips,.table-box,input,select,textarea'))return;
-    t={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),lock:null,dx:0}},{passive:true});
-  v.addEventListener('touchmove',e=>{if(!t)return;const dx=e.touches[0].clientX-t.x,dy=e.touches[0].clientY-t.y;
-    if(t.lock===null){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;t.lock=Math.abs(dx)>Math.abs(dy)*1.1?'x':'y'}
-    if(t.lock!=='x')return;e.preventDefault();
-    const d=dx<0?1:-1;const edge=!meseVicino(d);t.edge=edge;t.dx=edge?dx*0.25:dx;
-    if(edge){if(gh){gh.remove();gh=null}}else if(!calm)ghost(d);
-    place(t.dx,false)},{passive:false});
-  const end=()=>{if(!t)return;const s=t;t=null;if(s.lock!=='x')return;
-    const w=v.offsetWidth,vel=Math.abs(s.dx)/Math.max(1,Date.now()-s.t),go=!s.edge&&(Math.abs(s.dx)>w*0.18||vel>0.45&&Math.abs(s.dx)>30);
-    if(!go){if(calm){clear();return}place(0,true);setTimeout(clear,330);return}
-    const d=s.dx<0?1:-1;
-    if(calm){vaiMese(d);clear();return}
-    ghost(d);place(-d*(w+GAP),true);
-    setTimeout(()=>{vaiMese(d);clear()},330)};
-  v.addEventListener('touchend',end,{passive:true});v.addEventListener('touchcancel',()=>{t=null;clear()},{passive:true});
-})();
+// ---------- scorrimento tra i mesi: come scorrere delle foto (v89) ----------
+// L'intestazione (mese, frecce) resta ferma e scorre solo il contenuto. I mesi accanto vengono preparati in anticipo.
+// Lo stato (S.anno, S.mese) cambia subito al rilascio; la pagina nuova prende il posto della vecchia a fine movimento.
+// Il movimento si può interrompere: un altro swipe o un altro tocco sulla freccia riparte da dove si trova.
+const SW=(()=>{
+  const v=document.getElementById('view'),GAP=24;
+  const calm=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let t=null,gh=null,an=null,X=0,ver=0,cache={},timer=0;
+  const ok=()=>['home','dashboard','registro','dettaglio'].includes(S.view)&&S.ready;
+  const occupato=()=>!!(an||t&&t.lock==='x');
+  const W=()=>v.offsetWidth+GAP;
+  const testa=p=>{const h=p&&p.firstElementChild;return h&&h.matches('.hd,.hh')?h:null};
+  const chiave=d=>[ver,S.view,S.anno,S.mese,S.regQ,d].join('|');
+  // pagina del mese a distanza d, già pronta se possibile
+  const pagina=d=>{const k=chiave(d);if(cache[d]&&cache[d]._k===k)return cache[d];
+    let h='';try{h=htmlMese(d)}catch(e){return null}if(!h)return null;
+    const p=document.createElement('div');p.className='pg pg-ghost'+(v.classList.contains('fit')?' fit':'');p.setAttribute('aria-hidden','true');p.innerHTML=h;p._d=d;p._k=k;return cache[d]=p};
+  const prepara=()=>{clearTimeout(timer);if(calm||!ok())return;
+    const f=d=>()=>{if(occupato()||!ok())return;pagina(d);if(d>0)timer=setTimeout(f(-1),50)};timer=setTimeout(f(1),160)};
+  const togli=()=>{if(gh){gh.remove();gh=null}};
+  const mostra=d=>{if(gh&&gh._d===d&&gh._k===chiave(d))return gh;togli();const p=pagina(d);if(!p)return null;
+    const sc=SCR(),r=v.getBoundingClientRect();
+    p.style.cssText=`left:${r.left-X}px;width:${v.offsetWidth}px;top:0`+(p.classList.contains('fit')?`;height:${v.offsetHeight}px;min-height:0`:'');
+    document.body.appendChild(p);
+    // se il mese accanto è più corto, compare già alla posizione che avrà a fine movimento
+    p.style.top=(r.top+sc.scrollTop-Math.min(sc.scrollTop,Math.max(0,p.offsetHeight-sc.clientHeight)))+'px';
+    return gh=p};
+  const tr=x=>`translate3d(${x}px,0,0)`;
+  const metti=x=>{X=x;v.classList.add('sw');v.style.transform=tr(x);const h=testa(v);if(h)h.style.transform=tr(-x);if(gh)gh.style.transform=tr(x+gh._d*W())};
+  const spegni=()=>{if(!an)return;clearTimeout(an.to);an.l[0].onfinish=null;an.l.forEach(a=>a.cancel());an=null};
+  const pulisci=()=>{v.classList.remove('sw');v.style.transform='';const h=testa(v);if(h)h.style.transform='';togli();X=0};
+  const scambiaTeste=p=>{const a=testa(v),b=testa(p);if(a&&b){a.style.transform='';b.style.transform='';p.prepend(a);v.prepend(b)}};
+  // la pagina arrivata diventa quella vera; la vecchia resta pronta come mese accanto
+  const scambia=d=>{const p=gh;if(!p)return;scambiaTeste(p);const old=[...v.childNodes];v.replaceChildren(...p.childNodes);p.replaceChildren(...old);p._d=-d;p._k=chiave(-d);cache={[-d]:p}};
+  const fine=()=>{if(!an)return;const d=an.d;spegni();if(d)scambia(d);pulisci();if(inAttesa)riprendi();else prepara()};
+  // da X a "a", partendo alla velocità del dito
+  const corri=(a,d,vel)=>{const da=X,dist=Math.abs(a-da);if(dist<1){an={d,l:[{cancel(){}}],to:0};fine();return}
+    const dur=Math.round(Math.max(220,Math.min(380,vel>0?dist/vel*2.4:340))),pend=Math.max(.9,Math.min(4,vel*dur/dist));
+    const o={duration:dur,easing:`cubic-bezier(.25,${(pend*.25).toFixed(3)},.3,1)`,fill:'forwards'},w=W();
+    const m=(el,x0,x1)=>el.animate([{transform:tr(x0)},{transform:tr(x1)}],o);
+    const l=[m(v,da,a)],h=testa(v);if(h)l.push(m(h,-da,-a));if(gh)l.push(m(gh,da+gh._d*w,a+gh._d*w));
+    an={d,l,to:setTimeout(fine,dur+120)};l[0].onfinish=fine};
+  const vai=(d,vel=0)=>{if(an)fine();const x=meseVicino(d);if(!x)return;
+    const p=!calm&&ok()&&!sheetClose&&v.animate?mostra(d):null;
+    S.anno=x.anno;S.mese=x.mese;if(!p){render();return}
+    // il nome del mese cambia subito
+    scambiaTeste(p);PR.ritrova();
+    metti(X);corri(-d*W(),d,vel)};
+  const ferma=()=>{clearTimeout(timer);spegni();t=null;pulisci();cache={};ver++};
+
+  const muovi=e=>{if(!t)return;const c=e.touches[0],dx=c.clientX-t.x,dy=c.clientY-t.y;
+    if(t.lock===null){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;t.lock=Math.abs(dx)>Math.abs(dy)*1.1?'x':'y';if(t.lock==='x')t.x=c.clientX}
+    if(t.lock!=='x')return;if(e.cancelable)e.preventDefault();
+    t.s.push([e.timeStamp,c.clientX]);while(t.s.length>2&&e.timeStamp-t.s[0][0]>90)t.s.shift();
+    if(calm){t.dx=c.clientX-t.x;return}
+    const w=W();let x=Math.max(-w,Math.min(w,t.base+c.clientX-t.x));const d=x<0?1:-1;
+    t.edge=!meseVicino(d);if(t.edge){togli();x*=.25}else if(x)mostra(d);
+    metti(x)};
+  const stacca=s=>{s.el.removeEventListener('touchmove',muovi);s.el.removeEventListener('touchend',lascia);s.el.removeEventListener('touchcancel',annulla)};
+  function lascia(e){const s=t;if(!s){this.removeEventListener('touchmove',muovi);this.removeEventListener('touchend',lascia);this.removeEventListener('touchcancel',annulla);return}
+    stacca(s);t=null;if(s.lock!=='x')return;
+    if(calm){if(Math.abs(s.dx||0)>60)vai(s.dx<0?1:-1);else riprendi();return}
+    // velocità degli ultimi istanti, non media di tutto il gesto
+    const p=s.s[0],q=s.s[s.s.length-1],fermo=!q||e.timeStamp-q[0]>90;
+    const vx=fermo||q===p?0:Math.max(-3,Math.min(3,(q[1]-p[1])/Math.max(8,q[0]-p[0])));
+    const d=X<0?1:-1,meta=X+vx*180,va=!s.edge&&X&&meta*X>0&&Math.abs(meta)>v.offsetWidth*.33;
+    if(va)vai(d,Math.abs(vx));else{metti(X);corri(0,0,vx*X<0?Math.abs(vx):0)}}
+  function annulla(){const s=t;if(!s)return;stacca(s);t=null;if(s.lock==='x'){if(calm)riprendi();else corri(0,0,0)}}
+  v.addEventListener('touchstart',e=>{if(t){annulla();return}if(e.touches.length!==1||!ok()||sheetClose)return;const g=e.target,c=e.touches[0];
+    if(!g.closest)return;
+    let base=0,lock=null;
+    if(an){if(g.closest('.hd button,.hh button,.hh a'))return; // tocchi ravvicinati sulla freccia
+      const d=an.d,x=new DOMMatrixReadOnly(getComputedStyle(v).transform).m41,w=W();spegni();base=x;if(d){scambia(d);base=x+d*w}metti(base);lock='x'}
+    else if(g.closest('.chips,.table-box,input,select,textarea'))return;
+    t={el:g,x:c.clientX,y:c.clientY,base,lock,s:[]};
+    // sull'elemento toccato: il gesto continua anche se la pagina sotto il dito viene sostituita
+    g.addEventListener('touchmove',muovi,{passive:false});g.addEventListener('touchend',lascia,{passive:true});g.addEventListener('touchcancel',annulla,{passive:true})},{passive:true});
+  v.addEventListener('touchmove',()=>{},{passive:false}); // Safari: abilita il blocco dello scorrimento verticale durante lo swipe
+  return {vai,ferma,prepara,occupato}})();
+
+// ---------- pressione visibile su tutto ciò che si tocca (v89) ----------
+// .prs = premuto, .prs-out = dissolvenza al rilascio (stile in fondo a style.css). Vale anche per le pagine future: basta usare button, a, tr.click, [role=button].
+const PR=(()=>{
+  const SEL='button,a[href],[role=button],tr.click,g[data-act],label.item,select',MIN=130;
+  let el=null,on=0,tm=0,x=0,y=0,att=false,rip=false,chi='',fino=0;
+  const nome=e=>[e.tagName,e.dataset.act,e.dataset.id,e.dataset.k,e.getAttribute('href')].join('|');
+  const accendi=()=>{clearTimeout(tm);if(!el||on)return;on=performance.now();el.classList.remove('prs-out');el.classList.add('prs')};
+  const sfuma=e=>{if(!e.classList.contains('prs'))return;e.classList.remove('prs');e.classList.add('prs-out');setTimeout(()=>e.classList.remove('prs-out'),260)};
+  const via=()=>{clearTimeout(tm);if(el&&on)sfuma(el);el=null;on=0;chi=''};
+  document.addEventListener('pointerdown',e=>{via();if(e.button)return;const b=e.target.closest&&e.target.closest(SEL);
+    if(!b||b.disabled||b.closest('.pg-ghost,#splash'))return;
+    el=b;x=e.clientX;y=e.clientY;
+    // nelle parti che scorrono aspetto un attimo, così scorrendo le righe non lampeggiano
+    if(b.closest('.tabs'))accendi();else tm=setTimeout(accendi,45)},true);
+  document.addEventListener('pointermove',e=>{if(el&&Math.hypot(e.clientX-x,e.clientY-y)>10)via()},{capture:true,passive:true});
+  document.addEventListener('pointercancel',via,true);
+  document.addEventListener('pointerup',()=>{if(!el)return;accendi();chi=nome(el);fino=performance.now()+MIN*2;
+    const b=el,resta=Math.max(0,on+MIN-performance.now());tm=setTimeout(()=>{if(el===b)via()},resta)},true);
+  // se il tocco ridisegna la stessa pagina, il tasto nuovo eredita la pressione di quello vecchio
+  const ritrova=()=>{if(!el||el.isConnected&&!el.closest('.pg-ghost')||!chi||performance.now()>fino)return;
+    const n=[...document.querySelectorAll('#view button,#view a[href],#view tr.click,#view [role=button],#view g[data-act]')].find(e=>nome(e)===chi);
+    if(n&&!n.disabled){el.classList.remove('prs');el=n;n.classList.add('prs')}};
+  // righe e tasti che cambiano pagina: la pagina nuova aspetta quel tanto che basta (meno di un decimo di secondo) a far vedere la pressione
+  document.addEventListener('click',e=>{if(rip||att&&(e.preventDefault(),e.stopImmediatePropagation(),1)||!el||!on||!e.target.closest)return;
+    const b=e.target.closest('#view a[href^="#"],#view [data-act=dettcat],#view [data-act=apmese],#view [data-act=godaconf]');if(!b||b!==el)return;
+    const manca=90-(performance.now()-on);if(manca<8)return;
+    e.preventDefault();e.stopImmediatePropagation();att=true;
+    setTimeout(()=>{att=false;rip=true;try{b.click()}finally{rip=false}riprendi()},manca)},true);
+  return {ritrova,occupato:()=>att}})();

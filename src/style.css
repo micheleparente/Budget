@@ -283,7 +283,7 @@ table.yt .plus{font-style:normal;color:var(--pos);font-weight:800;margin-left:2p
 /* ===== Restyling (v58) ===== */
 body{background:var(--hero) no-repeat top center/100% 520px,var(--bg);font-feature-settings:"tnum" 1}
 h1,h2,.monthnav h1{letter-spacing:-.6px}
-.icon-btn{background:var(--glass);border-color:var(--glass-line);color:var(--ink);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.icon-btn{background:var(--glass);border-color:var(--glass-line);color:var(--ink);}
 .icon-btn[data-act=priv][aria-pressed=true]{color:var(--ink);background:var(--chip)}
 .yr-btn{color:var(--ink);background:var(--glass);border:1px solid var(--glass-line)}
 .pill-btn.soft{background:var(--chip);color:var(--ink)}
@@ -340,7 +340,7 @@ h1,h2,.monthnav h1{letter-spacing:-.6px}
 /* Home */
 .hh{display:flex;align-items:center;gap:10px}
 .hh-av{width:44px;height:44px;border-radius:22px;flex:none;background:var(--glass);border:1px solid var(--glass-line);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:var(--ink);text-decoration:none}
-.hh-m{flex:1;min-width:0;height:44px;border-radius:22px;background:var(--glass);border:1px solid var(--glass-line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:space-between;padding:0 2px}
+.hh-m{flex:1;min-width:0;height:44px;border-radius:22px;background:var(--glass);border:1px solid var(--glass-line);display:flex;align-items:center;justify-content:space-between;padding:0 2px}
 .hh-m .ghost{width:40px;height:42px;color:var(--ink)}
 .hh-m .ml{border:0;background:none;font-weight:800;font-size:16px;white-space:nowrap;color:var(--ink);height:42px;padding:0 4px}
 .hh-badge{align-self:center;margin-top:-4px}
@@ -357,7 +357,7 @@ h1,h2,.monthnav h1{letter-spacing:-.6px}
 .hero-pill{height:36px;padding:0 18px;border-radius:18px;background:var(--glass);border:1px solid var(--glass-line);display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--ink);text-decoration:none}
 .qa{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
 .qa a,.qa button{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;background:none;border:0;padding:0}
-.qa .qi{width:56px;height:56px;border-radius:28px;background:var(--glass);border:1px solid var(--glass-line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center}
+.qa .qi{width:56px;height:56px;border-radius:28px;background:var(--glass);border:1px solid var(--glass-line);display:flex;align-items:center;justify-content:center}
 .klist{padding:4px 18px}
 .krow{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:54px;padding:8px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}
 .krow:first-child{border-top:0}
@@ -448,3 +448,43 @@ body{height:100%;overflow:hidden;background:var(--bg)}
 .lq-body .catpick button{padding:0 12px}
 .lq-pr{display:grid;grid-template-columns:1.25fr 1fr 40px;gap:8px;align-items:center;margin-bottom:8px}
 .lq-pr input{height:46px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;min-width:0;width:100%;-webkit-appearance:none;appearance:none}
+
+/* ===== v89: scorrimento tra i mesi ===== */
+.pg-ghost{position:absolute;margin:0;pointer-events:none;will-change:transform}
+.pg.sw{will-change:transform}
+.pg-ghost>.hh:first-child,.pg-ghost>.hd:first-child{opacity:0} /* l'intestazione resta ferma: si vede solo quella della pagina vera */
+
+/* ===== v89: pressione visibile (classi messe da PR in app.js) ===== */
+button,a,[role=button],tr.click,select{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+button,a[href]{transition:scale .16s cubic-bezier(.2,.8,.2,1)}
+.prs:not(.qclear,.fab,tr),.prs-out:not(.qclear,.fab,tr){position:relative}
+.prs::after,.prs-out::after{content:"";position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:.13;pointer-events:none}
+.prs-out::after{animation:prs-out .25s ease-out forwards}
+@keyframes prs-out{to{opacity:0}}
+/* tasti: si abbassano leggermente */
+.prs:is(.pill-btn,.icon-btn,.ghost,.dc-badge,.yr-btn,.banner,.hh-av,.ml,.link,.an-reset,.fab,.lq-d),.seg .prs,.catpick .prs,.chips .prs{scale:.95}
+.prs:is(.ghost,.icon-btn,.fab){scale:.88}
+.ghost,.hh-m .ml{border-radius:22px}
+.link,.an-reset{border-radius:10px}
+/* sfondi pieni: serve un velo più deciso */
+.prs:is(.pill-btn:not(.soft,.danger),.fab)::after,.prs[aria-pressed="true"]::after,.prs-out:is(.pill-btn:not(.soft,.danger),.fab)::after{opacity:.26}
+.tabs .fab{position:relative}
+/* righe: si illumina tutta la riga, un po' oltre il testo */
+.prs:is(.item,.krow,.catrow,.netrow,.lq-sum)::after,.prs-out:is(.item,.krow,.catrow,.netrow,.lq-sum)::after{inset:0 -12px;border-radius:14px}
+.prs:is(.link,.an-reset)::after,.prs-out:is(.link,.an-reset)::after{inset:0 -8px}
+.prs::after{z-index:1}
+/* azioni rapide della Home: si accende il cerchio */
+.qa .prs::after,.qa .prs-out::after{display:none}
+.qa .qi{transition:scale .16s cubic-bezier(.2,.8,.2,1),background .2s}
+.qa .prs .qi{scale:.88;background:color-mix(in srgb,var(--ink) 20%,transparent)}
+/* tabelle, grafici, tendine */
+tr.click td{transition:box-shadow .2s}
+tr.prs::after,tr.prs-out::after,g.prs::after,select.prs::after{display:none}
+tr.prs td{box-shadow:inset 0 0 0 99px color-mix(in srgb,var(--ink) 13%,transparent)}
+g.prs>rect:first-child{fill:color-mix(in srgb,var(--ink) 13%,transparent)}
+select.prs{background-color:color-mix(in srgb,var(--ink) 13%,var(--card))}
+.tabs a{transition:transform var(--dur) var(--ease),color .25s,scale .16s}
+.tabs a{border-radius:28px}
+.tabs a.prs{scale:.92}
+.tabs .fab{transition:transform var(--dur) var(--ease),scale .16s}
+@media (prefers-reduced-motion: reduce){.prs,.qa .prs .qi{scale:1!important}.tabs a,.tabs .fab{transition:none}}
