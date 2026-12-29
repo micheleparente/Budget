@@ -263,6 +263,22 @@ async function scenario(browser, sc) {
     await page.evaluate(g => sheetGruppo(g), sp[0].gruppo); await page.waitForTimeout(300);
     await page.click('#f-g button[type=submit]'); await page.waitForTimeout(900);
     if (JSON.stringify(trova('Prova separati').map(x => [x.id, x.addebito, x.importo, x.uscita, x.metodo, x.esce])) !== JSON.stringify(JSON.parse(primaSp).map(x => [x.id, x.addebito, x.importo, x.uscita, x.metodo, x.esce]))) fail(sc.name, 'salvare una ripartita senza modifiche cambia i dati');
+    // v92: "Scelgo io" divide da solo il totale; gli importi scritti a mano restano fermi
+    await page.click('#fab'); await fuoco('#a-imp'); await page.fill('#a-imp', '100');
+    await page.fill('#b-d', `${Y + 1}-01-29`); await page.dispatchEvent('#b-d', 'change'); await page.click('#a-bud [data-rip=cu]');
+    const quote = () => page.evaluate(() => [...document.querySelectorAll('#a-bud .pr-v')].map(x => x.value).join(' '));
+    const atteso = async (l, v) => { const q = await quote(); if (q !== v) fail(sc.name, `scelgo io, ${l}: ${q} invece di ${v}`); };
+    await atteso('2 quote', '50,00 50,00');
+    await page.click('#a-bud .b-add'); await atteso('3 quote', '33,33 33,33 33,34');
+    if (await page.locator('#a-bud .pr-d').nth(2).inputValue() !== `${Y + 1}-03-29`) fail(sc.name, 'scelgo io: data della terza quota sbagliata');
+    await page.fill('#a-imp', '200'); await atteso('totale cambiato', '66,66 66,67 66,67'); await page.fill('#a-imp', '100');
+    await page.locator('#a-bud .pr-v').nth(0).fill('50'); await atteso('prima a mano', '50 25,00 25,00');
+    await page.click('#a-bud .b-add'); await atteso('4 quote con una a mano', '50 16,66 16,67 16,67');
+    await page.locator('#a-bud .pr-x').nth(3).click(); await atteso('tolta la quarta', '50 25,00 25,00');
+    await page.locator('#a-bud .pr-v').nth(0).fill(''); await page.locator('#a-bud .pr-v').nth(0).blur(); await atteso('svuotata', '33,33 33,33 33,34');
+    for (const [i, v] of ['60', '30', '10'].entries()) await page.locator('#a-bud .pr-v').nth(i).fill(v);
+    await page.locator('#a-bud .pr-x').nth(2).click(); await atteso('tutte a mano, tolta una', '60 40,00');
+    await page.evaluate(() => sheetClose && sheetClose()); await page.waitForTimeout(400);
     // il + per Revolut "ricaricato apposta": spesa e spostamento insieme
     await page.click('#fab'); await fuoco('#a-imp');
     await page.fill('#a-imp', '40'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova Revolut');

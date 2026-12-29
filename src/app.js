@@ -1265,6 +1265,13 @@ function addebitoDi(x){if(x.addebito)return {d:x.addebito,leg:false};const g=okI
 // o: {tot(), data(), rip():bool, init:{mode,d,leg,rows:[{data,v,leg}]}}
 function budgetBox(box,o){
   const I=o.init||{};let mode=I.mode||'no',d=I.d||o.data()||isoToday(),leg=!!I.leg,fissa=!o.nuovo,n=2,rows=I.rows||null;
+  // i centesimi che avanzano vanno sull'ultima quota: 33,33 · 33,33 · 33,34
+  const parti=(t,k)=>dividi(t,k).reverse();
+  // quote salvate: se erano in parti uguali restano automatiche, altrimenti gli importi sono scelti da Michele (man)
+  if(rows&&rows.length){const v=rows.map(r=>r.v);if(Math.max(...v)-Math.min(...v)>0.011)rows.forEach(r=>{r.man=true})}
+  // le quote automatiche si dividono quello che resta dopo quelle scritte a mano
+  const riparti=()=>{const t=o.tot(),au=(rows||[]).filter(r=>!r.man);if(!(t>0)||!au.length)return;const resto=r2(t-rows.filter(r=>r.man).reduce((a,r)=>a+((typeof r.v==='string'?num(r.v):r.v)||0),0));const q=resto>0?parti(resto,au.length):[];au.forEach((r,i)=>{r.v=q[i]||null});
+    box.querySelectorAll('.pr-v').forEach(x=>{const r=rows[+x.dataset.i];if(r&&!r.man&&x!==document.activeElement)x.value=r.v==null?'':inp(r.v)})};
   box.innerHTML=`<section class="mc" aria-label="Budget">${mcTesta(1,'Budget','In quale mese pesa')}
    <div class="seg b-seg" role="group" aria-label="Come pesa nel budget"><button type="button" data-rip="no">Tutta insieme</button><button type="button" data-rip="eq">Parti uguali</button><button type="button" data-rip="cu">Scelgo io</button></div>
    <div class="b-uno"><div class="field"><label for="b-d" class="b-dl"></label><input id="b-d" type="date"></div><div class="field b-nn"><label for="b-n">Per quanti mesi</label><select id="b-n">${Array.from({length:23},(_,i)=>`<option value="${i+2}">${i+2} mesi</option>`).join('')}</select></div></div>
@@ -1276,7 +1283,7 @@ function budgetBox(box,o){
     if(m!=='cu'&&!val(d))return {ok:false,err:'Budget: scegli la data di addebito'};
     if(m==='no')return {ok:true,list:[q_(d,r2(v||0),leg)]};
     if(!(v>0))return {ok:false,err:'Scrivi l\'importo'};
-    if(m==='eq')return {ok:true,list:dividi(v,n).map((x,i)=>q_(piuMesi(d,i),x))};
+    if(m==='eq')return {ok:true,list:parti(v,n).map((x,i)=>q_(piuMesi(d,i),x))};
     const l=rows.map(r=>({data:r.data,leg:r.leg,v:typeof r.v==='string'?num(r.v):r.v}));
     if(!l.length||l.some(r=>!val(r.data)||!(r.v>0)))return {ok:false,err:'Budget: scegli data e importo di ogni quota'};
     if(new Set(l.map(r=>r.data)).size<l.length)return {ok:false,err:'Budget: due quote hanno la stessa data'};
@@ -1286,14 +1293,20 @@ function budgetBox(box,o){
   const draw=(tutto)=>{const m=md();$('.b-seg').hidden=!o.rip();box.querySelectorAll('[data-rip]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rip===mode));
     $('.b-uno').hidden=m==='cu';$('.b-nn').hidden=m!=='eq';$('.b-uno').classList.toggle('two',m==='eq');$('.b-cu').hidden=m!=='cu';$('.b-dl').textContent=m==='eq'?'Prima quota il':'Addebito nel budget il';$('#b-d').value=d||'';$('#b-n').value=String(n);
     if(m==='cu'&&tutto!==false)righe();note()};
-  const righe=()=>{pianoRighe($('.b-righe'),rows,()=>{note()});box.querySelectorAll('.pr-d').forEach(x=>x.addEventListener('change',()=>{rows[+x.dataset.i].leg=false}))};
-  box.querySelectorAll('[data-rip]').forEach(b=>b.onclick=()=>{mode=b.dataset.rip;if(mode==='cu'&&!(rows&&rows.length)){const v=o.tot(),q=v>0?dividi(v,2):[null,null],b0=val(d)?d:isoToday();rows=q.map((x,i)=>({data:piuMesi(b0,i),v:x}))}draw()});
+  const righe=()=>{pianoRighe($('.b-righe'),rows,note);
+    box.querySelectorAll('.pr-d').forEach(x=>x.addEventListener('change',()=>{rows[+x.dataset.i].leg=false}));
+    // importo scritto a mano = fermo; svuotato = torna automatico
+    box.querySelectorAll('.pr-v').forEach(x=>{const r=rows[+x.dataset.i];x.oninput=()=>{r.v=x.value;r.man=x.value.trim()!=='';riparti();note()};x.onblur=()=>{if(!r.man)x.value=r.v==null?'':inp(r.v)}});
+    box.querySelectorAll('.pr-x').forEach(x=>x.onclick=()=>{rows.splice(+x.dataset.i,1);if(rows.length&&rows.every(r=>r.man))rows[rows.length-1].man=false;riparti();righe();note()})};
+  box.querySelectorAll('[data-rip]').forEach(b=>b.onclick=()=>{mode=b.dataset.rip;if(mode==='cu'&&!(rows&&rows.length)){const v=o.tot(),q=v>0?parti(v,2):[null,null],b0=val(d)?d:isoToday();rows=q.map((x,i)=>({data:piuMesi(b0,i),v:x}))}draw()});
   $('#b-d').onchange=e=>{d=e.target.value;leg=false;fissa=true;draw(false)};
   $('#b-n').onchange=e=>{n=+e.target.value;note()};
-  $('.b-add').onclick=()=>{const u=rows.map(r=>r.data).filter(val).sort().pop();rows.push({data:u?piuMesi(u,1):isoToday(),v:null});righe();note()};
+  $('.b-add').onclick=()=>{const l=rows.map(r=>r.data).filter(val).sort(),u=l[l.length-1];let nd=isoToday();
+    if(u){const m=piuMesi(u.slice(0,7)+'-01',1);nd=isoD(dataAddebito(+m.slice(0,4),+m.slice(5,7),+l[0].slice(8,10)))}
+    rows.push({data:nd,v:null});riparti();righe();note()};
   draw();
   // finché non la tocchi, la data nel budget di un movimento nuovo segue la data del movimento
-  return {quote:calc,giorno:()=>+d.slice(8,10),refresh:()=>draw(false),data:()=>{if(!fissa&&okIso(o.data())){d=o.data();draw(false)}},apri:()=>box.scrollIntoView({block:'center'})};
+  return {quote:calc,giorno:()=>+d.slice(8,10),refresh:()=>{riparti();draw(false)},data:()=>{if(!fissa&&okIso(o.data())){d=o.data();draw(false)}},apri:()=>box.scrollIntoView({block:'center'})};
 }
 // scrive le quote (sostituendo quelle di un gruppo esistente)
 async function salvaQuote(base,totale,list,gruppoVecchio){
