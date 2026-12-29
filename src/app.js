@@ -34,7 +34,7 @@ const ICON={
 
 // ---------- stato ----------
 const S={
-  D:{config:null,previsioni:[],movimenti:[],stipendi:[]},
+  D:{config:null,previsioni:[],movimenti:[],stipendi:[],cassa:[]},
   loaded:{},ready:false,err:null,
   anno:today().getFullYear(),mese:today().getMonth()+1,
   view:'home',kpi:'mese',an:null,regF:'tutti',regCat:'tutte',regMet:'tutti',regQ:'',catAll:false,dueAll:false,
@@ -74,9 +74,9 @@ function clean(o){const d=Object.assign({},o);delete d.id;return d}
 
 // ---------- render ----------
 let raf=0;function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})}
-const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati'];
-function tabOf(v){return v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
-function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula,stipmedio:vStipMedio}[S.view]||vHome}
+const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati','liquidita','estratto'];
+function tabOf(v){return v==='liquidita'||v==='estratto'?'home':v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
+function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula,stipmedio:vStipMedio,liquidita:vLiquidita,estratto:vEstratto}[S.view]||vHome}
 // pagina di un altro mese, senza toccare lo stato (per lo swipe)
 function htmlMese(m){const o=S.mese;S.mese=m;try{return viewFn()()}finally{S.mese=o}}
 // la pagina scorre dentro #scr (così su iPhone non compare la barra di scorrimento)
@@ -181,7 +181,7 @@ function homeHd(){
   const modeIcon=S.mode==='dark'?ICON.moon:S.mode==='light'?ICON.sun:ICON.auto;
   const modeLbl=S.mode==='dark'?'Tema scuro, tocca per automatico':S.mode==='light'?'Tema chiaro, tocca per scuro':'Tema automatico, tocca per chiaro';
   return `<div class="hh"><a class="hh-av" href="#altro" aria-label="Altro e impostazioni">MP</a><div class="hh-m"><button class="ghost" data-act="mprev" aria-label="Mese precedente" ${S.mese<=1?'disabled':''}>${ICON.prev}</button><button class="ml" data-act="pickyear" aria-label="${MESI[S.mese-1]} ${S.anno}, tocca per cambiare anno">${MESI[S.mese-1]} ${S.anno}</button><button class="ghost" data-act="mnext" aria-label="Mese successivo" ${S.mese>=12?'disabled':''}>${ICON.next}</button></div><button class="icon-btn" data-act="priv" aria-pressed="${S.priv}" aria-label="${S.priv?'Mostra gli importi':'Nascondi gli importi'}">${eye}</button><button class="icon-btn" data-act="mode" aria-label="${modeLbl}">${modeIcon}</button></div>`+
-   (nDc?`<button class="dc-badge hh-badge" data-act="godaconf">${nDc} ${nDc===1?'voce':'voci'} da confermare</button>`:'');
+   (nDc?`<button class="dc-badge hh-badge" data-act="godaconf">${nDc} ${nDc===1?'voce':'voci'} da confermare</button>`:'')+lqAvviso();
 }
 function heroRing(y,m,mi){
   const st=m.stato,used=m.disp>0?m.spese/m.disp:(m.spese>0?1:0),pct=Math.max(0,Math.min(1,used)),over=m.saldo<0;
@@ -197,16 +197,14 @@ function azioniRapide(){
 }
 function kpiLista(y,m,mi){
   const st=m.stato,fine=y.mesi[11].avanzo;
-  const ch=y.mesi.filter(x=>x.stato==='chiuso'&&x.m!==m.m);const med=ch.length?r2(ch.reduce((a,x)=>a+x.spese,0)/ch.length):null;
-  const d=med?r2(m.spese-med):null;
   const row=(l,sub,v,c,href)=>`<${href?`a href="${href}"`:'div'} class="krow"><span class="kl"><span>${l}</span>${sub?`<small>${sub}</small>`:''}</span><span class="kv num ${c||''}">${v}</span></${href?'a':'div'}>`;
   return `<section class="card klist" aria-label="Panoramica del mese">`+
+    lqHomeRow(row)+
     row('Disponibilità',m.spot?'Standard + entrate spot':(S.mese===1&&y.riporto&&y.riportoIncl?'Standard + riporto':'Stipendio standard'),eur(m.disp))+
     (S.mese===1&&y.riporto?`<button class="krow" data-act="editriporto" style="width:100%;background:none;border:0;border-top:1px solid var(--line);font:inherit;text-align:left;cursor:pointer"><span class="kl"><span>Riporto dal ${S.anno-1}</span><small>${y.riportoIncl?'Incluso nella disponibilità':'Stima · conta dal 1° gennaio'}</small></span><span class="kv num ${y.riportoIncl?'':'muted'}">${y.riporto<0?'−':'+'}${eur(Math.abs(y.riporto))}</span></button>`:'')+
     row('Spese del mese',st==='chiuso'?'Effettive':'Effettive + previste',eur(m.spese),'','#registro')+
     row('Avanzo cumulato',`Gennaio – ${MESI[mi]}`,sgn(m.avanzo),m.avanzo<0?'neg':'pos','#anno')+
     row('Fine anno','Previsione '+S.anno,sgn(fine),fine<0?'neg':'pos','#anno')+
-    row(st==='chiuso'?'Rispetto alla media':'Previste vs media',med?`Media mesi chiusi ${eur(med)} · ${Math.abs(Math.round(d/med*100))}% ${d>0?'in più':'in meno'}`:'Nessun mese chiuso da confrontare',d==null?'—':sgn(d),d==null?'':d>0?'neg':'pos','#dashboard')+
    `</section>`;
 }
 function vHome(){
@@ -555,6 +553,7 @@ function vAltro(){
      link('prospetto','Prospetto Uscite','Categorie mese per mese, saldo e avanzo'),
      link('entrate','Prospetto Entrate','Stipendi, 13ª e 14ª, entrate spot, tasse, riporto')])+
    gruppo('Pianificazione',[
+     link('liquidita','Liquidità','Saldi di Fineco, BBVA e Revolut giorno per giorno'),
      link('previsioni','Previsioni '+S.anno,'Spese ricorrenti: certe, variabili e budget'),
      creato?azione('annullaanno','Annulla previsionale '+nx,`Toglie le voci create in automatico (quelle inserite o modificate a mano restano)`)
            :azione('creaanno','Crea previsionale '+nx,`Riporta nel ${nx} le spese ricorrenti attive a Dicembre; prima vedi l'elenco`),
@@ -727,6 +726,7 @@ function sheetAdd(kind='uscita'){
    <div class="field k-cat"><label for="a-cat">Categoria</label><select id="a-cat"><option value="" selected disabled>Scegli una categoria</option>${catOptions('')}</select></div>
    <div class="field k-ecat"><label for="a-ecat">Categoria entrata</label><select id="a-ecat">${ecatOptions('')}</select><p class="note">Le crei in Altro → Categorie → Entrate.</p></div>
    <div class="field k-met"><label id="a-metlbl">Metodo di pagamento</label>${metPick(lastMet()||metodi()[0])}</div>
+   <div class="k-met" id="a-cassa"></div>
    <div class="field k-prev"><label>Tipo</label><div class="seg" role="group" aria-label="Tipo di previsione"><button type="button" data-ptipo="certo">Importo certo</button><button type="button" data-ptipo="variabile">Variabile</button><button type="button" data-ptipo="budget">Budget</button></div><p class="note" id="a-ptnote"></p></div>
    <div class="two k-prev"><div class="field"><label for="a-pda">Dal mese (${S.anno})</label><select id="a-pda">${meseOptions(curM())}</select></div><div class="field"><label for="a-pf">Frequenza</label><select id="a-pf"><option value="1">Ogni mese</option><option value="2">Ogni 2 mesi</option><option value="3">Ogni 3 mesi</option><option value="6">Ogni 6 mesi</option><option value="12">Una volta</option></select></div></div>
    <div class="k-prev k-prate"><div class="field"><button type="button" class="switch" id="a-rate" role="switch" aria-checked="false"><span class="sw-t"><strong>È una spesa a rate</strong><span class="small muted">Finanziamento, rate dell'auto o del telefono: finisce alla data di fine e non viene riportata nel previsionale dell'anno dopo.</span></span><span class="sw-k" aria-hidden="true"></span></button></div></div>
@@ -766,7 +766,9 @@ function sheetAdd(kind='uscita'){
     el.querySelectorAll('[data-verso]').forEach(b=>b.onclick=()=>{verso=b.dataset.verso;sync()});
     el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
     let met=lastMet()||metodi()[0];
-    el.querySelectorAll('[data-met]').forEach(b=>b.onclick=()=>{met=b.dataset.met;el.querySelectorAll('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+    const CB=cassaBox($('#a-cassa'),{nuovo:true,tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub==='reso'?'reso':'spot',metodo:()=>met,data:()=>$('#a-data').value,tot:()=>num($('#a-imp').value)});CB.metodo();
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#a-data').addEventListener('change',()=>CB.refresh());$('#a-imp').addEventListener('change',()=>CB.importo());
+    el.querySelectorAll('[data-met]').forEach(b=>b.onclick=()=>{met=b.dataset.met;el.querySelectorAll('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b));CB.metodo()});
     const sel=$('#a-cat');
     el.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{sel.value=b.dataset.cat;el.querySelectorAll('[data-cat]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
     sel.onchange=()=>el.querySelectorAll('[data-cat]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.cat===sel.value));
@@ -777,24 +779,26 @@ function sheetAdd(kind='uscita'){
     $('#f-add').onsubmit=async e=>{e.preventDefault();if(!(verso==='entrata'&&sub==='stipendio'))setLastMet(met);
       const v=num(imp.value);if(!(v>0)){imp.focus();toast('Scrivi un importo maggiore di zero');return}
       if((verso!=='entrata'||sub==='reso')&&!$('#a-cat').value){$('#a-cat').focus();toast('Scegli una categoria');return}
+      const CS=verso==='entrata'&&sub==='stipendio'?{ok:true}:CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}if(CS.esce)ricordaEsce(met,CS.esce);const cs={esce:CS.esce||null,uscita:CS.uscita||null};
       const desc=$('#a-desc').value.trim();
       if(verso==='prevista'){const ms_=prevMesi();if(!ms_.length){toast('"Fino a" deve venire dopo "Dal mese"');return}
         const g=parseInt($('#a-pg').value,10);const cat=$('#a-cat').value;
-        const anni=await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:ptipo!=='budget'&&$('#a-scad').getAttribute('aria-checked')==='true',metodo:met,freq:+$('#a-pf').value,rate:$('#a-rate').getAttribute('aria-checked')==='true'},ms_,v,null);
+        const anni=await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:ptipo!=='budget'&&$('#a-scad').getAttribute('aria-checked')==='true',metodo:met,freq:+$('#a-pf').value,rate:$('#a-rate').getAttribute('aria-checked')==='true',esce:cs.esce,feriale:!!CS.feriale},ms_,v,null);
         const u=ms_[ms_.length-1];close();toast(`Prevista: ${desc||catName(cat)} ${eur(v)} · ${ms_.length} ${ms_.length===1?'mese':'mesi'}${anni.length>1?` fino a ${MESI[u.m-1]} ${u.anno}`:''}`);return}const {anno:annoAdd,mese}=leggiAddebito(ms.value);const data=d.value||null;
       if(verso==='entrata'&&sub==='stipendio'){const m=+$('#a-sm').value,l=num($('#a-lordo').value);
         const sd=$('#a-sdata').value||null;await put('stipendi/'+S.anno+'-'+pad(m),{anno:S.anno,mese:m,netto:r2(v),lordo:isNaN(l)?null:r2(l),stato:'confermato',data:sd});close();toast(`Inserito: stipendio ${nomeStip(m)} ${eur(v)} netto (confermato${sd?' il '+dataBreve(sd):''})`);return}
-      if(verso==='entrata'&&sub==='spot'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'spot',categoria:$('#a-ecat').value||null,descrizione:desc||entName($('#a-ecat').value)||'Entrata',importo:r2(v),metodo:met});close();toast(`Inserito: +${eur(v)} entrata spot${$('#a-ecat').value?' '+entName($('#a-ecat').value):''} · ${nomeAddebito(annoAdd,mese)}`);return}
+      if(verso==='entrata'&&sub==='spot'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'spot',categoria:$('#a-ecat').value||null,descrizione:desc||entName($('#a-ecat').value)||'Entrata',importo:r2(v),metodo:met,...cs});close();toast(`Inserito: +${eur(v)} entrata spot${$('#a-ecat').value?' '+entName($('#a-ecat').value):''} · ${nomeAddebito(annoAdd,mese)}`);return}
       const cat=sel.value;
-      if(verso==='entrata'&&sub==='reso'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'reso',categoria:cat,descrizione:desc||'Storno / reso',importo:r2(v),metodo:met});close();toast(`Inserito: reso +${eur(v)} su ${catName(cat)} · ${nomeAddebito(annoAdd,mese)}`);return}
+      if(verso==='entrata'&&sub==='reso'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'reso',categoria:cat,descrizione:desc||'Storno / reso',importo:r2(v),metodo:met,...cs});close();toast(`Inserito: reso +${eur(v)} su ${catName(cat)} · ${nomeAddebito(annoAdd,mese)}`);return}
       const R=RE.quote();if(!R.ok){toast(R.err);return}
+      const ricarica=async()=>{if(CS.ric)await salvaSposta(null,{importo:v,da:CS.ric,a:contoDi(cs.esce),data:data||isoToday()})};
       if(R.list.length===1){const q=R.list[0];const pr=S.D.previsioni.find(p=>p.anno===q.anno&&p.categoria===cat&&(p.tipo==='certo'||p.tipo==='variabile')&&p.importi&&p.importi[q.mese-1]!=null&&!(p.effettivi&&p.effettivi[String(q.mese)]!=null));
         if(pr){close();const ch=await choiceBox('C\'è già una previsione',`A ${MESI[q.mese-1]} è prevista "<strong>${esc(pr.descrizione)}</strong>" da ${eur(+pr.importi[q.mese-1])} (${TIPI[pr.tipo]}). Questa spesa da ${eur(v)} è la stessa?`,[['same','Sì, è la stessa: confermala con '+eur(v)],['new','No, è un\'altra spesa'],['0','Annulla']]);
           if(ch==='0')return;
-          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);await put('previsioni/'+pr.id,nd);toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
-          await salvaQuote({data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met},v,R.list,null);toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met} · addebito ${nomeAddebito(q.anno,q.mese)}`);return}}
-      const base={data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met};
-      await salvaQuote(base,v,R.list,null);
+          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);if(!leggiPiano(pr.cassa).length&&data){nd.esce=cs.esce;const u=leggiUscite(pr.uscite);u[q.mese]=(leggiPiano(cs.uscita)[0]||{}).data||(cs.esce===CARTA?addebitoCarta(data):data);nd.uscite=scriviUscite(u)}await batch(async()=>{await put('previsioni/'+pr.id,nd);await ricarica()});toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
+          await batch(async()=>{await salvaQuote({data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs},v,R.list,null);await ricarica()});toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met} · addebito ${nomeAddebito(q.anno,q.mese)}`);return}}
+      const base={data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs};
+      await batch(async()=>{await salvaQuote(base,v,R.list,null);await ricarica()});
       close();toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met}`+(R.list.length>1?` · ${R.list.map(q=>MB[q.mese-1]+' '+n2(q.importo)).join(', ')}`:` · addebito ${nomeAddebito(R.list[0].anno,R.list[0].mese)}`));
     };
   });
@@ -813,6 +817,7 @@ function sheetMov(id){
    <div class="field k-cat"><label for="m-cat">Categoria</label><select id="m-cat">${catSp?'':'<option value="" selected disabled>Scegli una categoria</option>'}${catOptions(catSp)}</select></div>
    <div class="field k-ecat"><label for="m-ecat">Categoria entrata</label><select id="m-ecat">${ecatOptions(catEn)}</select></div>
    <div class="field"><label for="m-met" id="m-metlbl">Metodo di pagamento</label><select id="m-met">${metOptions(s.metodo||'')}</select></div>
+   <div id="m-cassa"></div>
    <div class="field k-prev"><label>Tipo di previsione</label><div class="seg" role="group" aria-label="Tipo di previsione"><button type="button" data-ptipo="certo">Importo certo</button><button type="button" data-ptipo="variabile">Variabile</button><button type="button" data-ptipo="budget">Budget</button></div><p class="note" id="m-ptnote"></p></div>
    <div class="field k-prev k-pg"><label for="m-pg">Giorno di addebito</label><input id="m-pg" inputmode="numeric" value="${g0?+g0[1]:''}" placeholder="es. 5"></div>
    <div class="field"><label for="m-desc">Descrizione</label><input id="m-desc" value="${esc(s.descrizione)}"></div>
@@ -835,17 +840,19 @@ function sheetMov(id){
     el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
     el.querySelectorAll('[data-ptipo]').forEach(b=>b.onclick=()=>{ptipo=b.dataset.ptipo;sync()});
     sync();
-    $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}
+    const CB=cassaBox($('#m-cassa'),{tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub,metodo:()=>$('#m-met').value,data:()=>$('#m-data').value,tot:()=>num($('#m-imp').value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#m-data').addEventListener('change',()=>CB.refresh());$('#m-imp').addEventListener('change',()=>CB.importo());
+    $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
       const sp=verso==='entrata'&&sub==='spot';const cat=sp?($('#m-ecat').value||null):$('#m-cat').value;
       if(!sp&&!cat){$('#m-cat').focus();toast('Scegli una categoria');return}
       const desc=$('#m-desc').value.trim(),met=$('#m-met').value||null,{anno,mese}=leggiAddebito($('#m-mese').value);
       if(verso==='prevista'){
         if(!await confirmBox('Trasforma in prevista',`"${esc(desc||catName(cat))}" da ${eur(v)} esce dal registro dei pagati e diventa una spesa prevista di ${nomeAddebito(anno,mese)}. Procedo?`,'Trasforma'))return;
         const g=parseInt($('#m-pg').value,10);
-        await batch(async()=>{await del('movimenti/'+s.id);await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:false,metodo:met,freq:12,rate:false},[{anno,m:mese}],v,null)});
+        await batch(async()=>{await del('movimenti/'+s.id);await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:false,metodo:met,freq:12,rate:false,esce:CS.esce,feriale:!!CS.feriale},[{anno,m:mese}],v,null)});
         close();toast(`Ora è prevista: ${desc||catName(cat)} ${eur(v)} · ${nomeAddebito(anno,mese)}`);return}
       const tipo=verso==='uscita'?'spesa':sub;
-      const nd=clean(s);Object.assign(nd,{tipo,categoria:cat,importo:r2(v),descrizione:desc||(tipo==='spot'?(entName(cat)||'Entrata'):catName(cat)),data:$('#m-data').value||null,anno,mese,metodo:met});
+      const nd=clean(s);Object.assign(nd,{tipo,categoria:cat,importo:r2(v),descrizione:desc||(tipo==='spot'?(entName(cat)||'Entrata'):catName(cat)),data:$('#m-data').value||null,anno,mese,metodo:met,esce:CS.esce,uscita:CS.uscita});
       await put('movimenti/'+s.id,nd);close();
       const TL={spesa:'uscita',reso:'storno / reso',spot:'entrata spot'};
       toast(`${tipo!==s.tipo?'Ora è '+TL[tipo]+': ':'Aggiornato: '}${eur(v)}${nd.categoria?' '+(tipo==='spot'?entName(nd.categoria):catName(nd.categoria)):''} · ${nomeAddebito(anno,mese)}`)};
@@ -880,9 +887,11 @@ function sheetPrev(id){
    <div class="field"><label for="p-cat">Categoria</label><select id="p-cat">${catOptions(p.categoria)}</select></div>
    <div class="field"><label>Tipo</label><div class="seg" role="group" aria-label="Tipo"><button type="button" data-tipo="certo">Certo</button><button type="button" data-tipo="variabile">Variabile</button><button type="button" data-tipo="budget">Budget</button></div><p class="note" id="p-tnote"></p></div>
    <div class="field"><label for="p-met">Metodo di pagamento</label><select id="p-met">${metOptions(p.metodo||'')}</select></div>
+   <div id="p-cassa"></div>
    <div class="k-g"><div class="field k-scad"><button type="button" class="switch" id="p-scad" role="switch" aria-checked="${p.scadenza?'true':'false'}"><span class="sw-t"><strong>È una scadenza</strong><span class="small muted">Rata, bolletta, assicurazione: compare in "Prossime scadenze". La benzina o la spesa no.</span></span><span class="sw-k" aria-hidden="true"></span></button></div></div>
 <div class="field"><button type="button" class="switch" id="p-rate" role="switch" aria-checked="${p.rate?'true':'false'}"><span class="sw-t"><strong>È una spesa a rate</strong><span class="small muted">Finanziamento, rate dell'auto o del telefono: finisce alla data di fine e non viene riportata nel previsionale dell'anno dopo.</span></span><span class="sw-k" aria-hidden="true"></span></button></div>
    <div class="field k-g"><label for="p-g">Giorno di addebito</label><input id="p-g" inputmode="numeric" value="${esc(p.giorno||'')}" placeholder="es. 5 (vuoto = fine mese)"></div>
+   <div class="field"><button type="button" class="switch" id="p-pia" role="switch" aria-checked="${leggiPiano(p.cassa).length?'true':'false'}"><span class="sw-t"><strong>Pagamenti veri diversi dal budget</strong><span class="small muted">Es. assicurazione: 50 € al mese nel budget, ma due pagamenti l'anno dal conto. Scrivi date e importi del ${p.anno}.</span></span><span class="sw-k" aria-hidden="true"></span></button><div id="p-pbox" style="display:flex;flex-direction:column;gap:8px"><div id="p-prg"></div><button type="button" class="link" id="p-padd" style="align-self:flex-start">+ Aggiungi pagamento</button></div></div>
    <div class="two"><div class="field"><label for="p-all">Importo da ripetere</label><input id="p-all" inputmode="decimal" placeholder="es. 380"></div><div class="field"><label for="p-from">Dal mese (${p.anno})</label><select id="p-from">${meseOptions(1)}</select></div></div>
    <div class="two"><div class="field"><label for="p-n">Per quanti mesi</label><select id="p-n">${Array.from({length:120},(_,i)=>`<option value="${i+1}" ${i===11?'selected':''}>${i+1}${(i+1)%12===0?` (${(i+1)/12} ${i+1===12?'anno':'anni'})`:''}</option>`).join('')}</select></div><div class="field"><label>&nbsp;</label><button class="pill-btn soft" type="button" id="p-fill" style="height:50px">Compila i mesi</button></div></div>
    <div class="grid12">${MB.map((m,i)=>`<div class="field"><label for="p-m${i}">${m}</label><input id="p-m${i}" inputmode="decimal" class="num" value="${inp(p.importi[i])}"></div>`).join('')}</div>
@@ -894,6 +903,10 @@ function sheetPrev(id){
     el.querySelectorAll('[data-tipo]').forEach(b=>b.onclick=()=>{tipo=b.dataset.tipo;sync()});
     $('#p-rate').onclick=()=>$('#p-rate').setAttribute('aria-checked',$('#p-rate').getAttribute('aria-checked')!=='true');
     $('#p-scad').onclick=()=>$('#p-scad').setAttribute('aria-checked',$('#p-scad').getAttribute('aria-checked')!=='true');
+    const CB=cassaBox($('#p-cassa'),{tipo:()=>'prevista',metodo:()=>$('#p-met').value,data:()=>null,tot:()=>0,init:{esce:p.esce||fonteDa(null,p.metodo),feriale:p.feriale}});
+    const PIA=leggiPiano(p.cassa),pdraw=()=>{$('#p-pbox').hidden=!swOn($('#p-pia'));pianoRighe($('#p-prg'),PIA,()=>{})};pdraw();
+    $('#p-pia').onclick=()=>{const b=$('#p-pia');b.setAttribute('aria-checked',!swOn(b));if(swOn(b)&&!PIA.length)PIA.push({data:p.anno+'-06-01',v:null},{data:p.anno+'-12-01',v:null});pdraw()};
+    $('#p-padd').onclick=()=>{PIA.push({data:p.anno+'-12-01',v:null});pdraw()};
     let ext=null;
     $('#p-fill').onclick=()=>{const v=num($('#p-all').value);if(isNaN(v)){toast('Scrivi l\'importo da ripetere');return}const from=+$('#p-from').value-1,n=+$('#p-n').value;for(let i=0;i<12;i++)$('#p-m'+i).value=(i>=from&&i<from+n)?inp(v):'';
       const end=from+n-1;ext={v,list:[]};for(let i=12;i<=end;i++)ext.list.push({anno:p.anno+Math.floor(i/12),m:i%12+1});
@@ -903,11 +916,13 @@ function sheetPrev(id){
       if(!imp.some(v=>v!=null)){toast('Inserisci almeno un mese');return}
       const g=parseInt($('#p-g').value,10);const cat=$('#p-cat').value;
       const nd={anno:p.anno,categoria:cat,descrizione:$('#p-desc').value.trim()||catName(cat),tipo,importi:imp,giorno:tipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:tipo!=='budget'&&$('#p-scad').getAttribute('aria-checked')==='true',metodo:$('#p-met').value||null,rate:$('#p-rate').getAttribute('aria-checked')==='true',origine:p.origine||null,effettivi:p.effettivi||{}};
+      const CS=CB.get();let pia=null;if(swOn($('#p-pia'))){pia=pianoNum(PIA);if(pia.some(x=>!okIso(x.data)||!(x.v>0))){toast('Scegli data e importo di ogni pagamento');return}pia.sort((a,b)=>a.data.localeCompare(b.data))}
+      Object.assign(nd,{esce:CS.esce,feriale:CS.feriale,uscite:p.uscite||null,cassa:scriviPiano(pia)});
       const myId=id||newId('previsioni');
       if(ext&&(ext.list.length||ext.trim)){const sid=p.serie||(ext.list.length?myId:null);nd.serie=sid;nd.freq=p.freq||1;SYNC.hold=(SYNC.hold||0)+1;try{
         if(p.serie)for(const x of S.D.previsioni.filter(x=>x.serie===p.serie&&x.anno>p.anno))await del('previsioni/'+x.id);
         await put('previsioni/'+myId,nd);
-        if(ext.list.length){const base=Object.assign({},nd);delete base.anno;delete base.importi;delete base.effettivi;await salvaSerie(base,ext.list,ext.v,sid)}}finally{SYNC.hold--;if(!SYNC.hold)flush()}
+        if(ext.list.length){const base=Object.assign({},nd);delete base.anno;delete base.importi;delete base.effettivi;base.uscite=null;base.cassa=null;await salvaSerie(base,ext.list,ext.v,sid)}}finally{SYNC.hold--;if(!SYNC.hold)flush()}
         close();const u=ext.list[ext.list.length-1];toast(`${id?'Aggiornata':'Inserita'}: ${nd.descrizione}${u?` fino a ${MESI[u.m-1]} ${u.anno}`:' · '+mesiLabel(imp)}`);return}
       nd.serie=p.serie||null;nd.freq=p.freq||null;
       await put('previsioni/'+myId,nd);close();toast(`${id?'Aggiornata':'Inserita'}: ${nd.descrizione} · ${mesiLabel(imp)}`)};
@@ -1044,7 +1059,7 @@ async function creaAnno(n){
     `<p class="sec-title" style="margin:12px 0 4px">Riporto (${P.porta.length})</p><ul class="plist">${P.porta.map(voce).join('')||'<li>Nessuna</li>'}</ul>`+
     (P.salta.length?`<p class="sec-title" style="margin:12px 0 4px">Non riporto (${P.salta.length})</p><ul class="plist muted">${P.salta.map(x=>`<li>${esc(x.p.descrizione)} · ${x.why}</li>`).join('')}</ul>`:'');
   if(!await confirmBox('Crea previsionale '+n,html,'Crea'))return;
-  await batch(async()=>{for(const x of P.porta){const d=clean(x.p);Object.assign(d,{anno:n,importi:x.importi,effettivi:{},serie:null,origine:'previsionale'});await put('previsioni/'+newId('previsioni'),d)}});
+  await batch(async()=>{for(const x of P.porta){const d=clean(x.p);Object.assign(d,{anno:n,importi:x.importi,effettivi:{},serie:null,origine:'previsionale',uscite:null,cassa:scriviPiano(leggiPiano(x.p.cassa).map(q=>({data:piuMesi(q.data,12),v:q.v})))});await put('previsioni/'+newId('previsioni'),d)}});
   S.anno=n;S.mese=1;location.hash='#home';render();toast(`Previsionale ${n} creato: ${P.porta.length} ${P.porta.length===1?'voce':'voci'}`);
 }
 
@@ -1113,10 +1128,22 @@ document.addEventListener('click',async e=>{
     case 'simreset':S.sim={extra:[],netti:{}};render();break;
     case 'simok':simConfirm();break;
     case 'export':esporta();break;
+    case 'lqconto':LQ().conto=k;render();break;
+    case 'lqday':LQ().iso=k;render();break;
+    case 'lqoggi':LQ().iso=isoToday();render();break;
+    case 'lqmese':{const L=LQ(),n=piuMesi(L.iso.slice(0,7)+'-01',+k),o=isoToday();L.iso=n.slice(0,7)===o.slice(0,7)?o:n;render();break}
+    case 'lqflusso':sheetFlusso(k);break;
+    case 'lqspost':sheetSposta(null);break;
+    case 'lqsaldi':sheetSaldi();break;
+    case 'lqcarta':apriEstratto(k);break;
+    case 'estmese':apriEstratto(piuMesi(S.est.am+'-10',+k).slice(0,7));break;
+    case 'estsel':{const r=estCalc().righe.find(x=>x.o.k===k);if(r){S.est.sel[k]=!r.on;render()}break}
+    case 'estok':estSalva();break;
+    case 'estannulla':del('movimenti/estratto-'+S.est.am);toast('Estratto riaperto');break;
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
   }
 });
-document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{const b=smBase(),x=num(t.value);if(!isNaN(x)&&Math.abs(x-b)<0.005)localStorage.removeItem('budget-stipmedio');else localStorage.setItem('budget-stipmedio',t.value)}catch(x){}{const dl=document.getElementById('sm-del');if(dl)dl.hidden=!smCustom();const inf=document.getElementById('sm-info');if(inf)inf.innerHTML=smInfo()}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{const b=smBase(),x=num(t.value);if(!isNaN(x)&&Math.abs(x-b)<0.005)localStorage.removeItem('budget-stipmedio');else localStorage.setItem('budget-stipmedio',t.value)}catch(x){}{const dl=document.getElementById('sm-del');if(dl)dl.hidden=!smCustom();const inf=document.getElementById('sm-info');if(inf)inf.innerHTML=smInfo()}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='estb'){S.est.b=t.value;const m=document.getElementById('est-msg');if(m)m.innerHTML=estMsg();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
 // Tasto Cerca della tastiera: chiude la tastiera
 document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.id==='reg-q'&&(e.key==='Enter'||e.keyCode===13)){e.preventDefault();t.blur()}});
 // X nella ricerca del Registro: svuota il testo; la tastiera resta com'era (aperta se lo era, altrimenti non compare)
@@ -1291,6 +1318,7 @@ function sheetGruppo(g){
    <div class="field"><label for="g-imp">Importo totale (€)</label><input id="g-imp" class="big num" inputmode="decimal" value="${inp(tot)}"></div>
    <div class="field"><label for="g-cat">Categoria</label><select id="g-cat">${catOptions(s.categoria)}</select></div>
    <div class="field"><label for="g-met">Metodo di pagamento</label><select id="g-met">${metOptions(s.metodo||'')}</select></div>
+   <div id="g-cassa"></div>
    <div class="field"><label for="g-desc">Descrizione</label><input id="g-desc" value="${esc(s.descrizione)}"></div>
    <div class="two"><div class="field"><label for="g-data">Data</label><input id="g-data" type="date" value="${esc(s.data||'')}"></div><div class="field"><label for="g-mese">Primo mese</label><select id="g-mese">${meseOptions(s.mese)}</select></div></div>
    <div class="field"><label>Ripartizione</label><div id="g-ripbox"></div></div>
@@ -1298,9 +1326,10 @@ function sheetGruppo(g){
     const $=q=>el.querySelector(q);const imp=$('#g-imp'),ms=$('#g-mese');
     const RE=ripEditor($('#g-ripbox'),{tot:()=>num(imp.value),start:()=>({anno:start.anno,mese:+ms.value}),init:{mode:'cu',centro:Math.round((qs[0].anno+qs[qs.length-1].anno)/2),rows:qs.map(x=>({am:amKey(x),v:inp(x.importo)}))}});
     imp.addEventListener('input',RE.refresh);ms.addEventListener('change',RE.refresh);
+    const CB=cassaBox($('#g-cassa'),{tipo:()=>'spesa',metodo:()=>$('#g-met').value,data:()=>$('#g-data').value,tot:()=>num(imp.value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});$('#g-data').addEventListener('change',()=>CB.refresh());imp.addEventListener('change',()=>CB.importo());
     $('#f-g').onsubmit=async e=>{e.preventDefault();const v=num(imp.value);if(!(v>0)){toast('Importo non valido');return}
-      const R=RE.quote();if(!R.ok){toast(R.err);return}
-      await salvaQuote({data:$('#g-data').value||null,tipo:'spesa',categoria:$('#g-cat').value,descrizione:$('#g-desc').value.trim(),metodo:$('#g-met').value||null},v,R.list,g);
+      const R=RE.quote();if(!R.ok){toast(R.err);return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
+      await salvaQuote({esce:CS.esce,uscita:CS.uscita,data:$('#g-data').value||null,tipo:'spesa',categoria:$('#g-cat').value,descrizione:$('#g-desc').value.trim(),metodo:$('#g-met').value||null},v,R.list,g);
       close();toast(`Aggiornato: ${eur(v)} · `+R.list.map(q=>MB[q.mese-1]+' '+n2(q.importo)).join(', '))};
     $('#g-del').onclick=async()=>{close();if(!await confirmBox('Elimina uscita ripartita',`Eliminare "${esc(s.descrizione)}" da ${eur(tot)} con tutte le sue ${qs.length} quote?`,'Elimina',true))return;for(const x of qs)await del('movimenti/'+x.id);toast('Uscita eliminata')};
   });

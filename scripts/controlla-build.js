@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const R = path.resolve(__dirname, '..');
 const err = [];
-for (const f of ['app.js', 'calc.js', 'export.js', 'sync.js', 'sw.js']) {
+for (const f of ['app.js', 'liquidita.js', 'cassa.js', 'calc.js', 'export.js', 'sync.js', 'sw.js']) {
   try { execFileSync(process.execPath, ['--check', path.join(R, 'src', f)], { stdio: 'pipe' }); }
   catch (e) { err.push(`src/${f}: errore di sintassi\n${e.stderr}`); }
 }

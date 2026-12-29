@@ -15,3 +15,5 @@ GitHub ripete gli stessi controlli a ogni push (.github/workflows/controlli.yml)
 solo se passano. Con `DATI=/percorso/dati.json node tests/smoke.mjs` si prova anche su una copia
 dei dati veri: quel file non va MAI messo nel repository (è pubblico).
 Se aggiungi una pagina o una regola, aggiungi il test corrispondente.
+
+- `cassa.js` = calcoli della liquidità (dal v83), separati dal budget; `liquidita.js` = pagine e fogli della liquidità, "Esce da" nei moduli. Test in `tests/cassa.test.js`.

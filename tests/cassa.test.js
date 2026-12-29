@@ -1,0 +1,103 @@
+// Test della liquidità (regole di Michele, 29/12/2026). Dati finti.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const leggi = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8').split('if(typeof module')[0];
+const C = {}; vm.createContext(C);
+vm.runInContext(leggi('calc.js') + leggi('cassa.js') + ';Object.assign(this,{feriale,festivo,addebitoCarta,leggiPiano,scriviPiano,leggiUscite,scriviUscite,flussiCassa,saldoAl,cartaAl,estrattoDi,estrattoVicini,estrattoAltro,cartaDaConfermare,dividi,fonteDa,contoDi,piuMesi,computeYear})', C);
+const imp12 = v => Array(12).fill(v), solo = (m, v) => imp12(null).map((x, i) => i === m - 1 ? v : x);
+const oggi = new Date(2027, 0, 5, 10);
+const base = (e = {}) => Object.assign({ config: { categorie: [{ id: 'b', nome: 'B', tipo: 'variabile', ordine: 1 }, { id: 'sim', nome: 'Sim', tipo: 'simulazione', ordine: 2 }], riporti: {} }, movimenti: [], previsioni: [], stipendi: [], cassa: [] }, e);
+const spesa = (data, importo, extra = {}) => Object.assign({ id: 'm' + data + importo, anno: +data.slice(0, 4), mese: +data.slice(5, 7), data, tipo: 'spesa', categoria: 'b', descrizione: 'x', importo, metodo: 'Fineco Debit' }, extra);
+const saldo = (data, importo, esce = 'Fineco') => ({ id: 's' + data + esce, tipo: 'saldo', data, importo, esce });
+const piani = l => l.map(o => [o.data, o.importo]);
+const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
+
+test('festivi e giorno lavorativo dopo', () => {
+  assert.equal(C.feriale('2027-01-25'), '2027-01-25'); // lunedì
+  assert.equal(C.feriale('2027-04-25'), '2027-04-26'); // domenica e festivo
+  assert.equal(C.feriale('2026-12-25'), '2026-12-28'); // Natale venerdì, S. Stefano sabato, domenica
+  assert.equal(C.feriale('2027-03-29'), '2027-03-30'); // Pasquetta 2027
+  assert.equal(C.feriale('2027-06-19'), '2027-06-21'); // AmEx di sabato
+});
+test('carta: fino al 28 addebito il 10 del mese dopo, dal 29 un mese più in là', () => {
+  assert.equal(C.addebitoCarta('2026-11-28'), '2026-12-10');
+  assert.equal(C.addebitoCarta('2026-11-29'), '2027-01-10');
+  assert.equal(C.addebitoCarta('2026-12-07'), '2027-01-10');
+  assert.equal(C.addebitoCarta('2026-12-31'), '2027-02-10');
+});
+test('spesa ripartita nel budget: una sola uscita intera', () => {
+  const D = base({ movimenti: [spesa('2027-01-07', 21.99, { gruppo: 'g', quota: '1/2', totale: 43.98, id: 'a' }), spesa('2027-01-07', 21.99, { mese: 2, gruppo: 'g', quota: '2/2', totale: 43.98, id: 'b' })] });
+  eq(piani(C.flussiCassa(D, oggi)), [['2027-01-07', -43.98]]);
+});
+test('rate vere: escono alle loro date', () => {
+  const D = base({ movimenti: [spesa('2026-12-09', 168.99, { esce: 'Fineco Credit', uscita: '2027-01-10=56.33|2027-02-10=56.33|2027-03-10=56.33' })] });
+  const F = C.flussiCassa(D, oggi);
+  eq(piani(F), [['2027-01-10', -56.33], ['2027-02-10', -56.33], ['2027-03-10', -56.33]]);
+  assert.equal(C.cartaAl(F, '2027-01-05'), 168.99);
+  assert.equal(C.cartaAl(F, '2027-01-10'), 112.66);
+  eq(C.dividi(100, 3), [33.34, 33.33, 33.33]);
+});
+test('saldi separati, a fine giornata, e riallineamento', () => {
+  const D = base({ cassa: [saldo('2026-12-31', 1000), saldo('2027-01-04', 900)], movimenti: [spesa('2026-12-31', 5), spesa('2027-01-02', 80), spesa('2027-01-04', 7), spesa('2027-01-05', 10)] });
+  const F = C.flussiCassa(D, oggi);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2026-12-30'), null);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2026-12-31'), 1000);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-01-03'), 920);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-01-05'), 890);
+  assert.equal(C.saldoAl(D, F, 'BBVA', '2027-01-05'), null);
+});
+test('spostamento con Fineco Credit: Revolut sale subito, Fineco scende il 10 del mese dopo', () => {
+  const D = base({ cassa: [saldo('2026-12-31', 1000), saldo('2026-12-31', 0, 'Revolut'), { id: 'p', tipo: 'spostamento', data: '2027-01-03', importo: 50, esce: 'Fineco Credit', verso: 'Revolut' }] });
+  const F = C.flussiCassa(D, oggi);
+  assert.equal(C.saldoAl(D, F, 'Revolut', '2027-01-03'), 50);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-02-09'), 1000);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-02-10'), 950);
+  assert.equal(C.cartaAl(F, '2027-01-05'), 50);
+});
+test('AMEX e contanti non toccano i conti; PayPal esce da dove dico io; le simulazioni non contano', () => {
+  const D = base({ movimenti: [spesa('2027-01-02', 10, { metodo: 'AMEX' }), spesa('2027-01-02', 11, { metodo: 'Contanti' }), spesa('2027-01-02', 12, { metodo: 'PayPal', esce: 'Revolut' }), spesa('2027-01-02', 13, { categoria: 'sim' })] });
+  const F = C.flussiCassa(D, oggi);
+  assert.equal(F.length, 1); assert.equal(F[0].conto, 'Revolut');
+});
+test('previsioni: giorno lavorativo dopo, carta, data corretta per un mese, pagamenti diversi dal budget', () => {
+  const p = (id, e) => Object.assign({ id, anno: 2027, categoria: 'b', descrizione: id, tipo: 'certo', giorno: 25, metodo: 'C/C Fineco', importi: solo(4, 300), effettivi: {} }, e);
+  const f = e => piani(C.flussiCassa(base({ previsioni: [p('x', e)] }), oggi));
+  eq(f({ feriale: true }), [['2027-04-26', -300]]);
+  eq(f({ esce: 'Fineco Credit' }), [['2027-05-10', -300]]);
+  eq(f({ uscite: '4=2027-04-28' }), [['2027-04-28', -300]]);
+  eq(f({ importi: imp12(50), cassa: '2027-06-01=279.50|2027-12-01=279.27' }), [['2027-06-01', -279.5], ['2027-12-01', -279.27]]);
+});
+test('budget: esce a fine mese solo la parte non spesa', () => {
+  const D = base({ previsioni: [{ id: 'bz', anno: 2027, categoria: 'b', descrizione: 'Benzina', tipo: 'budget', importi: solo(1, 100), effettivi: {} }], movimenti: [spesa('2027-01-03', 40)] });
+  eq(piani(C.flussiCassa(D, oggi)), [['2027-01-03', -40], ['2027-01-31', -60]]);
+});
+test('stipendi: data di accredito vera, stima il 9 del mese dopo, mai contati prima della conferma', () => {
+  const s = (mese, stato, data) => ({ id: 's' + mese, anno: 2026, mese, netto: 1500, stato, data });
+  const F = C.flussiCassa(base({ stipendi: [s(11, 'confermato', '2026-12-09'), s(12, 'simulato', null)] }), oggi).filter(o => o.data < '2027-06-01');
+  eq(piani(F), [['2026-12-09', 1500], ['2027-01-11', 1500]]); // il 9/1/2027 è sabato
+  const G = C.flussiCassa(base({ stipendi: [s(12, 'simulato', null)] }), new Date(2027, 0, 14)).filter(o => o.data < '2027-06-01');
+  eq(piani(G), [['2027-01-15', 1500]]);
+});
+test('estratto conto: contenuto, spese vicine, conferma con importo della banca', () => {
+  const k = { esce: 'Fineco Credit' };
+  const D = base({ cassa: [saldo('2026-12-31', 1000)], movimenti: [spesa('2026-11-28', 18, k), spesa('2026-11-29', 16, k), spesa('2026-12-20', 27, k), spesa('2026-12-30', 9, k), { ...spesa('2026-12-21', 7, k), tipo: 'reso' }] });
+  let F = C.flussiCassa(D, oggi);
+  eq(C.estrattoDi(F, '2027-01').map(o => o.importo), [-16, -27, 7]);
+  eq(C.estrattoVicini(F, '2027-01').map(o => o.importo), [-18, -9]);
+  assert.equal(C.estrattoAltro('2027-01', '2026-11-29'), '2026-12-10');
+  assert.equal(C.estrattoAltro('2027-01', '2026-12-27'), '2027-02-10');
+  assert.equal(C.cartaDaConfermare(D, F, new Date(2027, 0, 9)), null);
+  eq(C.cartaDaConfermare(D, F, new Date(2027, 0, 10)), { am: '2027-01', tot: 36 });
+  D.cassa.push({ id: 'estratto-2027-01', tipo: 'estratto', data: '2027-01-10', importo: 40 });
+  F = C.flussiCassa(D, oggi);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-01-10'), 960);
+  assert.equal(C.cartaDaConfermare(D, F, new Date(2027, 0, 10)), null);
+});
+test('testi salvati nel foglio: andata e ritorno', () => {
+  assert.equal(C.scriviPiano(C.leggiPiano('2027-01-10=56.33|2027-02-10=56.33')), '2027-01-10=56.33|2027-02-10=56.33');
+  assert.equal(C.scriviPiano(C.leggiPiano('2027-01-10=tot')), '2027-01-10=tot');
+  assert.equal(C.scriviUscite(C.leggiUscite('6=2027-06-28|1=2027-01-11')), '1=2027-01-11|6=2027-06-28');
+});

@@ -439,6 +439,37 @@ body{height:100%;overflow:hidden;background:var(--bg)}
 .an-nav .ghost{width:44px;height:44px;color:var(--ink)}
 .an-nl{font-size:17px;font-weight:800;text-align:center}
 
+/* ===== Liquidità (v83) ===== */
+.lq-h1{flex:1;min-width:0;font-size:22px;font-weight:800;margin:0}
+.lq-top{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.lq-top .lbl{font-size:14px;font-weight:600;color:var(--sub)}
+.lq-top .big{font-size:clamp(32px,11vw,44px);font-weight:700;letter-spacing:-.045em;line-height:1.15;white-space:nowrap}
+.lq-cal{padding:10px 10px 12px;gap:8px}
+.lq-cal h2{text-align:center}
+.lq-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.lq-w{font-size:12px;font-weight:700;color:var(--sub);text-align:center}
+.lq-d{height:46px;padding:0;border:2px solid transparent;border-radius:12px;background:none;font-size:15px;font-weight:700;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.lq-d span{font-size:10.5px;font-weight:700;letter-spacing:-.2px}
+.lq-d.oggi{border-color:var(--line)}
+.lq-d[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.lq-d[aria-pressed="true"] span{color:inherit}
+.lq-oggi{align-self:center;padding:0}
+.lq-act{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.lq-act .pill-btn{justify-content:center;padding:0 4px;height:48px;font-size:13px;white-space:nowrap}
+.lq-ck .ck{width:26px;height:26px;border-radius:13px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--ink);color:var(--bg);border:2px solid var(--ink)}
+.lq-ck.off .ck{background:none;border-color:var(--var)}
+.lq-ck.off .t,.lq-ck.off .amt{color:var(--sub)}
+.pill-btn:disabled{opacity:.45}
+.lq-cs{background:var(--soft);border-radius:var(--r-sm);padding:2px 14px}
+.lq-sum{width:100%;min-height:52px;background:none;border:0;padding:6px 0;display:flex;align-items:center;gap:10px;text-align:left;font-size:14px}
+.lq-sum .grow{flex:1;min-width:0}
+.lq-sum small{display:block;font-size:12px;font-weight:600;color:var(--sub)}
+.lq-sum .lk{font-weight:700;font-size:13px;text-decoration:underline;flex:none}
+.lq-body{display:flex;flex-direction:column;gap:12px;padding:6px 0 14px}
+.lq-body .catpick button{padding:0 12px}
+.lq-pr{display:grid;grid-template-columns:1.25fr 1fr 40px;gap:8px;align-items:center;margin-bottom:8px}
+.lq-pr input{height:46px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;min-width:0;width:100%;-webkit-appearance:none;appearance:none}
+
 </style>
 </head>
 <body>
@@ -544,6 +575,88 @@ function computeYear(D,anno,oggi){
   }
   return {anno,std,riporto,riportoIncl,riportoAuto:RI.auto,riportoAvanzo:RI.av,netti:N,totNetti:r2(totNetti),cat:Object.values(cat),mesi,ist};
 }
+// Liquidità: quando i soldi escono ed entrano davvero dai conti. Separata dal budget: qui non si cambia nessun calcolo di computeYear.
+// Date come testo AAAA-MM-GG. Conti: Fineco, BBVA, Revolut (saldi separati, nessun totale).
+const CONTI=['Fineco','BBVA','Revolut'];
+const FONTI=['C/C Fineco','Fineco Debit','Fineco Credit','Revolut','BBVA','Contanti','AMEX'];
+const CARTA='Fineco Credit',ADD_CARTA=10,CHIUSURA=28; // acquisti fino al 28: addebito il 10 del mese dopo; dal 29: un mese più in là
+const c2=n=>String(n).padStart(2,'0');
+const isoD=d=>d.getFullYear()+'-'+c2(d.getMonth()+1)+'-'+c2(d.getDate());
+const dIso=s=>{const [y,m,g]=String(s).slice(0,10).split('-').map(Number);return new Date(y,m-1,g)};
+const okIso=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'');
+const piuGiorni=(iso,n)=>{const d=dIso(iso);d.setDate(d.getDate()+n);return isoD(d)};
+const piuMesi=(iso,n)=>{const d=dIso(iso);return isoD(dataAddebito(d.getFullYear()+Math.floor((d.getMonth()+n)/12),((d.getMonth()+n)%12+12)%12+1,d.getDate()))};
+// festivi nazionali (Pasqua e Pasquetta calcolate; 4 ottobre dal 2026)
+function pasqua(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return y+'-'+c2(Math.floor(n/31))+'-'+c2(n%31+1)}
+function festivo(iso){const y=+iso.slice(0,4),mg=iso.slice(5);if(['01-01','01-06','04-25','05-01','06-02','08-15','11-01','12-08','12-25','12-26'].includes(mg)||(mg==='10-04'&&y>=2026))return true;const p=pasqua(y);return iso===p||iso===piuGiorni(p,1)}
+function feriale(iso){let d=iso;while([0,6].includes(dIso(d).getDay())||festivo(d))d=piuGiorni(d,1);return d}
+// da dove esce: scelta esplicita, altrimenti dedotta dal metodo di pagamento
+function fonteDa(esce,metodo){if(FONTI.includes(esce))return esce;const t=String(esce||metodo||'').toLowerCase();
+  return t.includes('credit')?CARTA:t.includes('debit')?'Fineco Debit':t.includes('amex')||t.includes('american')?'AMEX':t.includes('contant')?'Contanti':t.includes('revolut')?'Revolut':t.includes('bbva')?'BBVA':'C/C Fineco'}
+function contoDi(f){return f==='Contanti'||f==='AMEX'?null:f==='Revolut'||f==='BBVA'?f:'Fineco'}
+function addebitoCarta(iso){const d=dIso(iso);return isoD(new Date(d.getFullYear(),d.getMonth()+(d.getDate()>CHIUSURA?2:1),ADD_CARTA))}
+// piano di uscite: "2027-01-10=56.33|2027-02-10=56.33"; "2027-01-10=tot" = tutto in quella data
+function leggiPiano(s){return String(s||'').split('|').map(x=>{const [d,v]=x.split('=');return {data:(d||'').trim(),v:v===undefined||v.trim()==='tot'||v.trim()===''?null:+v}}).filter(x=>okIso(x.data)&&(x.v===null||!isNaN(x.v)))}
+function scriviPiano(l){return l&&l.length?l.map(x=>x.data+'='+(x.v==null?'tot':r2(x.v).toFixed(2))).join('|'):null}
+// date corrette mese per mese di una previsione: "1=2027-01-11|6=2027-06-28"
+function leggiUscite(s){const o={};String(s||'').split('|').forEach(x=>{const [m,d]=x.split('=');if(+m>=1&&+m<=12&&okIso((d||'').trim()))o[+m]=d.trim()});return o}
+function scriviUscite(o){const k=Object.keys(o||{}).map(Number).sort((a,b)=>a-b);return k.length?k.map(m=>m+'='+o[m]).join('|'):null}
+function dividi(t,n){const c=Math.round(t*100),b=Math.floor(c/n);return Array.from({length:n},(_,i)=>(b+(i<c-b*n?1:0))/100)}
+
+function flussiCassa(D,oggi){
+  const out=[],ogg=isoD(oggi),cats=(D.config&&D.config.categorie)||[];
+  const simul=id=>{const c=cats.find(x=>x.id===id);return !!c&&c.tipo==='simulazione'};
+  const add=(f,o)=>{const conto=contoDi(f);if(!conto||!okIso(o.data)||!(Math.abs(o.importo)>0.004))return;out.push(Object.assign({conto,fonte:f},o,{importo:r2(o.importo)}))};
+  // movimenti: le quote di una spesa ripartita sono UNA sola uscita
+  const visti=new Set();
+  (D.movimenti||[]).forEach(x=>{
+    if(simul(x.categoria))return;let tot=+x.importo,k='mov:'+x.id;
+    if(x.gruppo&&x.tipo==='spesa'){if(visti.has(x.gruppo))return;visti.add(x.gruppo);const q=D.movimenti.filter(y=>y.gruppo===x.gruppo);tot=+x.totale||q.reduce((a,y)=>a+(+y.importo),0);k='grp:'+x.gruppo}
+    const f=fonteDa(x.esce,x.metodo),seg=x.tipo==='spesa'?-1:1,data=okIso(x.data)?x.data:x.anno+'-'+c2(x.mese)+'-01';
+    const carta=f===CARTA&&x.tipo!=='spot';let p=leggiPiano(x.uscita);
+    if(!p.length)p=[{data:carta?addebitoCarta(data):data,v:null}];
+    p.forEach((q,i)=>add(f,{data:q.data,importo:seg*(q.v==null?tot:q.v),t:x.descrizione||'',s:p.length>1?`rata ${i+1} di ${p.length}`:'',k:k+':'+i,tipo:x.tipo,id:x.id,gruppo:x.gruppo||null,idx:i,acq:carta?data:null}));
+  });
+  // previsioni non a budget
+  const pr=(D.previsioni||[]).filter(p=>!simul(p.categoria));
+  [...new Set(pr.map(p=>p.anno))].forEach(anno=>istanze({previsioni:pr},anno,oggi).forEach(i=>{
+    const p=i.p;if(leggiPiano(p.cassa).length)return;const f=fonteDa(p.esce,p.metodo);
+    let g=isoD(dataAddebito(anno,i.m,p.giorno||31));if(p.feriale)g=feriale(g);
+    const man=leggiUscite(p.uscite)[i.m],carta=f===CARTA;
+    add(f,{data:man||(carta?addebitoCarta(g):g),importo:-i.importo,t:p.descrizione,s:i.stato==='effettivo'?'':'prevista',k:'ist:'+p.id+':'+i.m,tipo:'ist',id:p.id,m:i.m,acq:carta?g:null,prev:i.stato!=='effettivo'})}));
+  // previsioni con uscite reali diverse dal budget (es. assicurazione: 50 al mese nel budget, due pagamenti veri)
+  pr.forEach(p=>{const f=fonteDa(p.esce,p.metodo),l=leggiPiano(p.cassa);l.forEach((q,i)=>{const carta=f===CARTA;add(f,{data:carta?addebitoCarta(q.data):q.data,importo:-(q.v||0),t:p.descrizione,s:l.length>1?`pagamento ${i+1} di ${l.length}`:'',k:'pia:'+p.id+':'+i,tipo:'pia',id:p.id,idx:i,acq:carta?q.data:null,prev:q.data>ogg})})});
+  // budget: la parte non ancora spesa esce a fine mese
+  const bud={};pr.filter(p=>p.tipo==='budget').forEach(p=>{for(let m=1;m<=12;m++){const v=p.importi&&p.importi[m-1];if(v==null||budgetChiuso(p,m)||monthState(p.anno,m,oggi)==='chiuso')continue;const k=p.anno+'-'+m+'-'+p.categoria;(bud[k]=bud[k]||{p,m,v:0}).v+=+v}});
+  Object.values(bud).forEach(({p,m,v})=>{const reale=(D.movimenti||[]).filter(x=>x.anno===p.anno&&x.mese===m&&x.categoria===p.categoria).reduce((a,x)=>a+(x.tipo==='spesa'?+x.importo:x.tipo==='reso'?-x.importo:0),0);
+    const f=fonteDa(p.esce,p.metodo),g=isoD(dataAddebito(p.anno,m,31)),carta=f===CARTA;add(f,{data:carta?addebitoCarta(g):g,importo:-Math.max(0,r2(v-reale)),t:p.descrizione,s:'budget non ancora speso',k:'bud:'+p.id+':'+m,tipo:'bud',id:p.id,m,acq:carta?g:null,prev:true})});
+  // stipendi: data di accredito, altrimenti stima (il 9 del mese dopo; 13ª e 14ª il 18)
+  const aa=(D.stipendi||[]).map(x=>x.anno);if(aa.length)for(let a=Math.min(...aa);a<=Math.max(...aa)+1;a++)Object.entries(nettiAnno(D,a)).forEach(([mm,n])=>{const m=+mm,conf=n.stato==='confermato';
+    let g=conf&&n.doc&&okIso(n.doc.data)?n.doc.data:null;const vera=!!g;if(!g)g=feriale(m<=12?isoD(new Date(a,m,9)):a+(m===13?'-12-18':'-07-18'));
+    if(!conf&&g<=ogg&&g>=piuGiorni(ogg,-45))g=piuGiorni(ogg,1); // atteso ma non ancora confermato: non lo conto come arrivato
+    add('C/C Fineco',{data:g,importo:n.netto,t:m<=12?'Stipendio '+['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'][m-1]:m===13?'13ª':'14ª',s:conf?(vera?'':'data stimata'):'stima',k:'stip:'+a+':'+m,tipo:'stip',anno:a,m,prev:!conf})});
+  // spostamenti tra conti: mai nel budget
+  (D.cassa||[]).filter(x=>x.tipo==='spostamento'&&okIso(x.data)).forEach(x=>{const f=fonteDa(x.esce),carta=f===CARTA,p=leggiPiano(x.uscita)[0];const nm=y=>y===CARTA?'Fineco Credit':contoDi(y)||y;
+    add(f,{data:p?p.data:carta?addebitoCarta(x.data):x.data,importo:-x.importo,t:x.descrizione||'Ricarica '+(contoDi(x.verso)||x.verso),s:'spostamento',k:'spo:'+x.id+':0',tipo:'spo',id:x.id,idx:0,acq:carta?x.data:null});
+    add(x.verso,{data:x.data,importo:+x.importo,t:x.descrizione||'Ricarica da '+nm(f),s:'spostamento',k:'spo:'+x.id+':1',tipo:'spo',id:x.id,idx:1})});
+  // estratti confermati con un importo diverso dalla somma delle spese registrate
+  (D.cassa||[]).filter(x=>x.tipo==='estratto'&&x.importo>0&&okIso(x.data)).forEach(x=>{const s=-out.filter(o=>o.acq&&o.data.slice(0,7)===x.data.slice(0,7)).reduce((a,o)=>a+o.importo,0);const d=r2(s-x.importo);if(Math.abs(d)>0.004)add(CARTA,{data:x.data,importo:d,t:'Differenza con la banca',s:'estratto confermato',k:'adj:'+x.id+':0',tipo:'adj',id:x.id,acq:x.data})});
+  return out.sort((a,b)=>a.data.localeCompare(b.data));
+}
+// saldo a fine giornata: ultimo saldo inserito + movimenti successivi. null = nessun saldo inserito fino a quel giorno
+function saldoBase(D,conto,iso){return (D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto&&okIso(x.data)&&x.data<=iso).sort((a,b)=>b.data.localeCompare(a.data))[0]||null}
+function saldoAl(D,F,conto,iso){const b=saldoBase(D,conto,iso);return b?r2(F.filter(o=>o.conto===conto&&o.data>b.data&&o.data<=iso).reduce((a,o)=>a+o.importo,+b.importo)):null}
+// acquisti e ricariche con la carta già fatti ma non ancora addebitati
+function cartaAl(F,iso){return r2(-F.filter(o=>o.acq&&o.tipo!=='adj'&&o.acq<=iso&&o.data>iso).reduce((a,o)=>a+o.importo,0))}
+function estrattoDi(F,am){return F.filter(o=>o.acq&&o.tipo!=='adj'&&o.data.slice(0,7)===am).sort((a,b)=>a.acq.localeCompare(b.acq))}
+function estrattoConfermato(D,am){return (D.cassa||[]).find(x=>x.tipo==='estratto'&&(x.data||'').slice(0,7)===am)||null}
+// spese vicine alla chiusura finite nell'estratto prima o dopo: quelle che più facilmente la banca ha contato altrove
+function estrattoVicini(F,am){const add=am+'-'+c2(ADD_CARTA),fine=piuMesi(am+'-'+CHIUSURA,-1),ini=piuMesi(am+'-'+CHIUSURA,-2);const pr=piuMesi(add,-1).slice(0,7),su=piuMesi(add,1).slice(0,7);
+  return F.filter(o=>o.acq&&!['adj','bud'].includes(o.tipo)&&((o.data.slice(0,7)===pr&&o.acq>=piuGiorni(ini,-7))||(o.data.slice(0,7)===su&&o.acq>=ini&&o.acq<=piuGiorni(fine,7)))).sort((a,b)=>a.acq.localeCompare(b.acq))}
+// dove va una spesa tolta dall'estratto: quello prima se è di inizio periodo, altrimenti quello dopo
+function estrattoAltro(am,acq){const ini=piuMesi(am+'-'+CHIUSURA,-2);return piuMesi(am+'-'+c2(ADD_CARTA),acq<=piuGiorni(ini,10)?-1:1)}
+function cartaDaConfermare(D,F,oggi){const o=isoD(oggi),am=o.slice(0,7);if(o<am+'-'+c2(ADD_CARTA)||estrattoConfermato(D,am))return null;const b=saldoBase(D,'Fineco',o),prima=(D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce==='Fineco').some(x=>x.data<am+'-'+c2(ADD_CARTA));if(!b||!prima)return null;
+  const l=estrattoDi(F,am);return l.length?{am,tot:r2(-l.reduce((a,x)=>a+x.importo,0))}:null}
 
 // Esportazione Excel: fogli Spese (prospetto), Registro, Stipendi. Usa ExcelJS.
 function buildWorkbook(ExcelJS,D,anno,oggi,nome){
@@ -677,7 +790,7 @@ const ICON={
 
 // ---------- stato ----------
 const S={
-  D:{config:null,previsioni:[],movimenti:[],stipendi:[]},
+  D:{config:null,previsioni:[],movimenti:[],stipendi:[],cassa:[]},
   loaded:{},ready:false,err:null,
   anno:today().getFullYear(),mese:today().getMonth()+1,
   view:'home',kpi:'mese',an:null,regF:'tutti',regCat:'tutte',regMet:'tutti',regQ:'',catAll:false,dueAll:false,
@@ -717,9 +830,9 @@ function clean(o){const d=Object.assign({},o);delete d.id;return d}
 
 // ---------- render ----------
 let raf=0;function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})}
-const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati'];
-function tabOf(v){return v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
-function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula,stipmedio:vStipMedio}[S.view]||vHome}
+const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati','liquidita','estratto'];
+function tabOf(v){return v==='liquidita'||v==='estratto'?'home':v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
+function viewFn(){return {collega:vCollega,home:vHome,dashboard:vDashboard,anno:vAnno,dettaglio:vDettaglio,registro:vRegistro,analisi:vAnalisi,entrate:vEntrate,altro:vAltro,dati:vDati,prospetto:vProspetto,previsioni:vPrevisioni,categorie:vCategorie,simula:vSimula,stipmedio:vStipMedio,liquidita:vLiquidita,estratto:vEstratto}[S.view]||vHome}
 // pagina di un altro mese, senza toccare lo stato (per lo swipe)
 function htmlMese(m){const o=S.mese;S.mese=m;try{return viewFn()()}finally{S.mese=o}}
 // la pagina scorre dentro #scr (così su iPhone non compare la barra di scorrimento)
@@ -824,7 +937,7 @@ function homeHd(){
   const modeIcon=S.mode==='dark'?ICON.moon:S.mode==='light'?ICON.sun:ICON.auto;
   const modeLbl=S.mode==='dark'?'Tema scuro, tocca per automatico':S.mode==='light'?'Tema chiaro, tocca per scuro':'Tema automatico, tocca per chiaro';
   return `<div class="hh"><a class="hh-av" href="#altro" aria-label="Altro e impostazioni">MP</a><div class="hh-m"><button class="ghost" data-act="mprev" aria-label="Mese precedente" ${S.mese<=1?'disabled':''}>${ICON.prev}</button><button class="ml" data-act="pickyear" aria-label="${MESI[S.mese-1]} ${S.anno}, tocca per cambiare anno">${MESI[S.mese-1]} ${S.anno}</button><button class="ghost" data-act="mnext" aria-label="Mese successivo" ${S.mese>=12?'disabled':''}>${ICON.next}</button></div><button class="icon-btn" data-act="priv" aria-pressed="${S.priv}" aria-label="${S.priv?'Mostra gli importi':'Nascondi gli importi'}">${eye}</button><button class="icon-btn" data-act="mode" aria-label="${modeLbl}">${modeIcon}</button></div>`+
-   (nDc?`<button class="dc-badge hh-badge" data-act="godaconf">${nDc} ${nDc===1?'voce':'voci'} da confermare</button>`:'');
+   (nDc?`<button class="dc-badge hh-badge" data-act="godaconf">${nDc} ${nDc===1?'voce':'voci'} da confermare</button>`:'')+lqAvviso();
 }
 function heroRing(y,m,mi){
   const st=m.stato,used=m.disp>0?m.spese/m.disp:(m.spese>0?1:0),pct=Math.max(0,Math.min(1,used)),over=m.saldo<0;
@@ -840,16 +953,14 @@ function azioniRapide(){
 }
 function kpiLista(y,m,mi){
   const st=m.stato,fine=y.mesi[11].avanzo;
-  const ch=y.mesi.filter(x=>x.stato==='chiuso'&&x.m!==m.m);const med=ch.length?r2(ch.reduce((a,x)=>a+x.spese,0)/ch.length):null;
-  const d=med?r2(m.spese-med):null;
   const row=(l,sub,v,c,href)=>`<${href?`a href="${href}"`:'div'} class="krow"><span class="kl"><span>${l}</span>${sub?`<small>${sub}</small>`:''}</span><span class="kv num ${c||''}">${v}</span></${href?'a':'div'}>`;
   return `<section class="card klist" aria-label="Panoramica del mese">`+
+    lqHomeRow(row)+
     row('Disponibilità',m.spot?'Standard + entrate spot':(S.mese===1&&y.riporto&&y.riportoIncl?'Standard + riporto':'Stipendio standard'),eur(m.disp))+
     (S.mese===1&&y.riporto?`<button class="krow" data-act="editriporto" style="width:100%;background:none;border:0;border-top:1px solid var(--line);font:inherit;text-align:left;cursor:pointer"><span class="kl"><span>Riporto dal ${S.anno-1}</span><small>${y.riportoIncl?'Incluso nella disponibilità':'Stima · conta dal 1° gennaio'}</small></span><span class="kv num ${y.riportoIncl?'':'muted'}">${y.riporto<0?'−':'+'}${eur(Math.abs(y.riporto))}</span></button>`:'')+
     row('Spese del mese',st==='chiuso'?'Effettive':'Effettive + previste',eur(m.spese),'','#registro')+
     row('Avanzo cumulato',`Gennaio – ${MESI[mi]}`,sgn(m.avanzo),m.avanzo<0?'neg':'pos','#anno')+
     row('Fine anno','Previsione '+S.anno,sgn(fine),fine<0?'neg':'pos','#anno')+
-    row(st==='chiuso'?'Rispetto alla media':'Previste vs media',med?`Media mesi chiusi ${eur(med)} · ${Math.abs(Math.round(d/med*100))}% ${d>0?'in più':'in meno'}`:'Nessun mese chiuso da confrontare',d==null?'—':sgn(d),d==null?'':d>0?'neg':'pos','#dashboard')+
    `</section>`;
 }
 function vHome(){
@@ -1198,6 +1309,7 @@ function vAltro(){
      link('prospetto','Prospetto Uscite','Categorie mese per mese, saldo e avanzo'),
      link('entrate','Prospetto Entrate','Stipendi, 13ª e 14ª, entrate spot, tasse, riporto')])+
    gruppo('Pianificazione',[
+     link('liquidita','Liquidità','Saldi di Fineco, BBVA e Revolut giorno per giorno'),
      link('previsioni','Previsioni '+S.anno,'Spese ricorrenti: certe, variabili e budget'),
      creato?azione('annullaanno','Annulla previsionale '+nx,`Toglie le voci create in automatico (quelle inserite o modificate a mano restano)`)
            :azione('creaanno','Crea previsionale '+nx,`Riporta nel ${nx} le spese ricorrenti attive a Dicembre; prima vedi l'elenco`),
@@ -1370,6 +1482,7 @@ function sheetAdd(kind='uscita'){
    <div class="field k-cat"><label for="a-cat">Categoria</label><select id="a-cat"><option value="" selected disabled>Scegli una categoria</option>${catOptions('')}</select></div>
    <div class="field k-ecat"><label for="a-ecat">Categoria entrata</label><select id="a-ecat">${ecatOptions('')}</select><p class="note">Le crei in Altro → Categorie → Entrate.</p></div>
    <div class="field k-met"><label id="a-metlbl">Metodo di pagamento</label>${metPick(lastMet()||metodi()[0])}</div>
+   <div class="k-met" id="a-cassa"></div>
    <div class="field k-prev"><label>Tipo</label><div class="seg" role="group" aria-label="Tipo di previsione"><button type="button" data-ptipo="certo">Importo certo</button><button type="button" data-ptipo="variabile">Variabile</button><button type="button" data-ptipo="budget">Budget</button></div><p class="note" id="a-ptnote"></p></div>
    <div class="two k-prev"><div class="field"><label for="a-pda">Dal mese (${S.anno})</label><select id="a-pda">${meseOptions(curM())}</select></div><div class="field"><label for="a-pf">Frequenza</label><select id="a-pf"><option value="1">Ogni mese</option><option value="2">Ogni 2 mesi</option><option value="3">Ogni 3 mesi</option><option value="6">Ogni 6 mesi</option><option value="12">Una volta</option></select></div></div>
    <div class="k-prev k-prate"><div class="field"><button type="button" class="switch" id="a-rate" role="switch" aria-checked="false"><span class="sw-t"><strong>È una spesa a rate</strong><span class="small muted">Finanziamento, rate dell'auto o del telefono: finisce alla data di fine e non viene riportata nel previsionale dell'anno dopo.</span></span><span class="sw-k" aria-hidden="true"></span></button></div></div>
@@ -1409,7 +1522,9 @@ function sheetAdd(kind='uscita'){
     el.querySelectorAll('[data-verso]').forEach(b=>b.onclick=()=>{verso=b.dataset.verso;sync()});
     el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
     let met=lastMet()||metodi()[0];
-    el.querySelectorAll('[data-met]').forEach(b=>b.onclick=()=>{met=b.dataset.met;el.querySelectorAll('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+    const CB=cassaBox($('#a-cassa'),{nuovo:true,tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub==='reso'?'reso':'spot',metodo:()=>met,data:()=>$('#a-data').value,tot:()=>num($('#a-imp').value)});CB.metodo();
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#a-data').addEventListener('change',()=>CB.refresh());$('#a-imp').addEventListener('change',()=>CB.importo());
+    el.querySelectorAll('[data-met]').forEach(b=>b.onclick=()=>{met=b.dataset.met;el.querySelectorAll('[data-met]').forEach(x=>x.setAttribute('aria-pressed',x===b));CB.metodo()});
     const sel=$('#a-cat');
     el.querySelectorAll('[data-cat]').forEach(b=>b.onclick=()=>{sel.value=b.dataset.cat;el.querySelectorAll('[data-cat]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
     sel.onchange=()=>el.querySelectorAll('[data-cat]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.cat===sel.value));
@@ -1420,24 +1535,26 @@ function sheetAdd(kind='uscita'){
     $('#f-add').onsubmit=async e=>{e.preventDefault();if(!(verso==='entrata'&&sub==='stipendio'))setLastMet(met);
       const v=num(imp.value);if(!(v>0)){imp.focus();toast('Scrivi un importo maggiore di zero');return}
       if((verso!=='entrata'||sub==='reso')&&!$('#a-cat').value){$('#a-cat').focus();toast('Scegli una categoria');return}
+      const CS=verso==='entrata'&&sub==='stipendio'?{ok:true}:CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}if(CS.esce)ricordaEsce(met,CS.esce);const cs={esce:CS.esce||null,uscita:CS.uscita||null};
       const desc=$('#a-desc').value.trim();
       if(verso==='prevista'){const ms_=prevMesi();if(!ms_.length){toast('"Fino a" deve venire dopo "Dal mese"');return}
         const g=parseInt($('#a-pg').value,10);const cat=$('#a-cat').value;
-        const anni=await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:ptipo!=='budget'&&$('#a-scad').getAttribute('aria-checked')==='true',metodo:met,freq:+$('#a-pf').value,rate:$('#a-rate').getAttribute('aria-checked')==='true'},ms_,v,null);
+        const anni=await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:ptipo!=='budget'&&$('#a-scad').getAttribute('aria-checked')==='true',metodo:met,freq:+$('#a-pf').value,rate:$('#a-rate').getAttribute('aria-checked')==='true',esce:cs.esce,feriale:!!CS.feriale},ms_,v,null);
         const u=ms_[ms_.length-1];close();toast(`Prevista: ${desc||catName(cat)} ${eur(v)} · ${ms_.length} ${ms_.length===1?'mese':'mesi'}${anni.length>1?` fino a ${MESI[u.m-1]} ${u.anno}`:''}`);return}const {anno:annoAdd,mese}=leggiAddebito(ms.value);const data=d.value||null;
       if(verso==='entrata'&&sub==='stipendio'){const m=+$('#a-sm').value,l=num($('#a-lordo').value);
         const sd=$('#a-sdata').value||null;await put('stipendi/'+S.anno+'-'+pad(m),{anno:S.anno,mese:m,netto:r2(v),lordo:isNaN(l)?null:r2(l),stato:'confermato',data:sd});close();toast(`Inserito: stipendio ${nomeStip(m)} ${eur(v)} netto (confermato${sd?' il '+dataBreve(sd):''})`);return}
-      if(verso==='entrata'&&sub==='spot'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'spot',categoria:$('#a-ecat').value||null,descrizione:desc||entName($('#a-ecat').value)||'Entrata',importo:r2(v),metodo:met});close();toast(`Inserito: +${eur(v)} entrata spot${$('#a-ecat').value?' '+entName($('#a-ecat').value):''} · ${nomeAddebito(annoAdd,mese)}`);return}
+      if(verso==='entrata'&&sub==='spot'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'spot',categoria:$('#a-ecat').value||null,descrizione:desc||entName($('#a-ecat').value)||'Entrata',importo:r2(v),metodo:met,...cs});close();toast(`Inserito: +${eur(v)} entrata spot${$('#a-ecat').value?' '+entName($('#a-ecat').value):''} · ${nomeAddebito(annoAdd,mese)}`);return}
       const cat=sel.value;
-      if(verso==='entrata'&&sub==='reso'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'reso',categoria:cat,descrizione:desc||'Storno / reso',importo:r2(v),metodo:met});close();toast(`Inserito: reso +${eur(v)} su ${catName(cat)} · ${nomeAddebito(annoAdd,mese)}`);return}
+      if(verso==='entrata'&&sub==='reso'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,data,tipo:'reso',categoria:cat,descrizione:desc||'Storno / reso',importo:r2(v),metodo:met,...cs});close();toast(`Inserito: reso +${eur(v)} su ${catName(cat)} · ${nomeAddebito(annoAdd,mese)}`);return}
       const R=RE.quote();if(!R.ok){toast(R.err);return}
+      const ricarica=async()=>{if(CS.ric)await salvaSposta(null,{importo:v,da:CS.ric,a:contoDi(cs.esce),data:data||isoToday()})};
       if(R.list.length===1){const q=R.list[0];const pr=S.D.previsioni.find(p=>p.anno===q.anno&&p.categoria===cat&&(p.tipo==='certo'||p.tipo==='variabile')&&p.importi&&p.importi[q.mese-1]!=null&&!(p.effettivi&&p.effettivi[String(q.mese)]!=null));
         if(pr){close();const ch=await choiceBox('C\'è già una previsione',`A ${MESI[q.mese-1]} è prevista "<strong>${esc(pr.descrizione)}</strong>" da ${eur(+pr.importi[q.mese-1])} (${TIPI[pr.tipo]}). Questa spesa da ${eur(v)} è la stessa?`,[['same','Sì, è la stessa: confermala con '+eur(v)],['new','No, è un\'altra spesa'],['0','Annulla']]);
           if(ch==='0')return;
-          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);await put('previsioni/'+pr.id,nd);toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
-          await salvaQuote({data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met},v,R.list,null);toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met} · addebito ${nomeAddebito(q.anno,q.mese)}`);return}}
-      const base={data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met};
-      await salvaQuote(base,v,R.list,null);
+          if(ch==='same'){const nd=clean(pr);nd.effettivi=Object.assign({},pr.effettivi||{});nd.effettivi[String(q.mese)]=r2(v);if(!leggiPiano(pr.cassa).length&&data){nd.esce=cs.esce;const u=leggiUscite(pr.uscite);u[q.mese]=(leggiPiano(cs.uscita)[0]||{}).data||(cs.esce===CARTA?addebitoCarta(data):data);nd.uscite=scriviUscite(u)}await batch(async()=>{await put('previsioni/'+pr.id,nd);await ricarica()});toast(`Confermata: ${pr.descrizione} ${MESI[q.mese-1]} ${eur(v)}`);return}
+          await batch(async()=>{await salvaQuote({data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs},v,R.list,null);await ricarica()});toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met} · addebito ${nomeAddebito(q.anno,q.mese)}`);return}}
+      const base={data,tipo:'spesa',categoria:cat,descrizione:desc||catName(cat),metodo:met,...cs};
+      await batch(async()=>{await salvaQuote(base,v,R.list,null);await ricarica()});
       close();toast(`Inserito: ${eur(v)} ${catName(cat)} · ${met}`+(R.list.length>1?` · ${R.list.map(q=>MB[q.mese-1]+' '+n2(q.importo)).join(', ')}`:` · addebito ${nomeAddebito(R.list[0].anno,R.list[0].mese)}`));
     };
   });
@@ -1456,6 +1573,7 @@ function sheetMov(id){
    <div class="field k-cat"><label for="m-cat">Categoria</label><select id="m-cat">${catSp?'':'<option value="" selected disabled>Scegli una categoria</option>'}${catOptions(catSp)}</select></div>
    <div class="field k-ecat"><label for="m-ecat">Categoria entrata</label><select id="m-ecat">${ecatOptions(catEn)}</select></div>
    <div class="field"><label for="m-met" id="m-metlbl">Metodo di pagamento</label><select id="m-met">${metOptions(s.metodo||'')}</select></div>
+   <div id="m-cassa"></div>
    <div class="field k-prev"><label>Tipo di previsione</label><div class="seg" role="group" aria-label="Tipo di previsione"><button type="button" data-ptipo="certo">Importo certo</button><button type="button" data-ptipo="variabile">Variabile</button><button type="button" data-ptipo="budget">Budget</button></div><p class="note" id="m-ptnote"></p></div>
    <div class="field k-prev k-pg"><label for="m-pg">Giorno di addebito</label><input id="m-pg" inputmode="numeric" value="${g0?+g0[1]:''}" placeholder="es. 5"></div>
    <div class="field"><label for="m-desc">Descrizione</label><input id="m-desc" value="${esc(s.descrizione)}"></div>
@@ -1478,17 +1596,19 @@ function sheetMov(id){
     el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;sync()});
     el.querySelectorAll('[data-ptipo]').forEach(b=>b.onclick=()=>{ptipo=b.dataset.ptipo;sync()});
     sync();
-    $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}
+    const CB=cassaBox($('#m-cassa'),{tipo:()=>verso==='uscita'?'spesa':verso==='prevista'?'prevista':sub,metodo:()=>$('#m-met').value,data:()=>$('#m-data').value,tot:()=>num($('#m-imp').value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});
+    el.querySelectorAll('[data-verso],[data-sub]').forEach(b=>b.addEventListener('click',()=>CB.refresh()));$('#m-data').addEventListener('change',()=>CB.refresh());$('#m-imp').addEventListener('change',()=>CB.importo());
+    $('#f-m').onsubmit=async e=>{e.preventDefault();const v=num($('#m-imp').value);if(!(v>0)){toast('Importo non valido');return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
       const sp=verso==='entrata'&&sub==='spot';const cat=sp?($('#m-ecat').value||null):$('#m-cat').value;
       if(!sp&&!cat){$('#m-cat').focus();toast('Scegli una categoria');return}
       const desc=$('#m-desc').value.trim(),met=$('#m-met').value||null,{anno,mese}=leggiAddebito($('#m-mese').value);
       if(verso==='prevista'){
         if(!await confirmBox('Trasforma in prevista',`"${esc(desc||catName(cat))}" da ${eur(v)} esce dal registro dei pagati e diventa una spesa prevista di ${nomeAddebito(anno,mese)}. Procedo?`,'Trasforma'))return;
         const g=parseInt($('#m-pg').value,10);
-        await batch(async()=>{await del('movimenti/'+s.id);await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:false,metodo:met,freq:12,rate:false},[{anno,m:mese}],v,null)});
+        await batch(async()=>{await del('movimenti/'+s.id);await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:false,metodo:met,freq:12,rate:false,esce:CS.esce,feriale:!!CS.feriale},[{anno,m:mese}],v,null)});
         close();toast(`Ora è prevista: ${desc||catName(cat)} ${eur(v)} · ${nomeAddebito(anno,mese)}`);return}
       const tipo=verso==='uscita'?'spesa':sub;
-      const nd=clean(s);Object.assign(nd,{tipo,categoria:cat,importo:r2(v),descrizione:desc||(tipo==='spot'?(entName(cat)||'Entrata'):catName(cat)),data:$('#m-data').value||null,anno,mese,metodo:met});
+      const nd=clean(s);Object.assign(nd,{tipo,categoria:cat,importo:r2(v),descrizione:desc||(tipo==='spot'?(entName(cat)||'Entrata'):catName(cat)),data:$('#m-data').value||null,anno,mese,metodo:met,esce:CS.esce,uscita:CS.uscita});
       await put('movimenti/'+s.id,nd);close();
       const TL={spesa:'uscita',reso:'storno / reso',spot:'entrata spot'};
       toast(`${tipo!==s.tipo?'Ora è '+TL[tipo]+': ':'Aggiornato: '}${eur(v)}${nd.categoria?' '+(tipo==='spot'?entName(nd.categoria):catName(nd.categoria)):''} · ${nomeAddebito(anno,mese)}`)};
@@ -1523,9 +1643,11 @@ function sheetPrev(id){
    <div class="field"><label for="p-cat">Categoria</label><select id="p-cat">${catOptions(p.categoria)}</select></div>
    <div class="field"><label>Tipo</label><div class="seg" role="group" aria-label="Tipo"><button type="button" data-tipo="certo">Certo</button><button type="button" data-tipo="variabile">Variabile</button><button type="button" data-tipo="budget">Budget</button></div><p class="note" id="p-tnote"></p></div>
    <div class="field"><label for="p-met">Metodo di pagamento</label><select id="p-met">${metOptions(p.metodo||'')}</select></div>
+   <div id="p-cassa"></div>
    <div class="k-g"><div class="field k-scad"><button type="button" class="switch" id="p-scad" role="switch" aria-checked="${p.scadenza?'true':'false'}"><span class="sw-t"><strong>È una scadenza</strong><span class="small muted">Rata, bolletta, assicurazione: compare in "Prossime scadenze". La benzina o la spesa no.</span></span><span class="sw-k" aria-hidden="true"></span></button></div></div>
 <div class="field"><button type="button" class="switch" id="p-rate" role="switch" aria-checked="${p.rate?'true':'false'}"><span class="sw-t"><strong>È una spesa a rate</strong><span class="small muted">Finanziamento, rate dell'auto o del telefono: finisce alla data di fine e non viene riportata nel previsionale dell'anno dopo.</span></span><span class="sw-k" aria-hidden="true"></span></button></div>
    <div class="field k-g"><label for="p-g">Giorno di addebito</label><input id="p-g" inputmode="numeric" value="${esc(p.giorno||'')}" placeholder="es. 5 (vuoto = fine mese)"></div>
+   <div class="field"><button type="button" class="switch" id="p-pia" role="switch" aria-checked="${leggiPiano(p.cassa).length?'true':'false'}"><span class="sw-t"><strong>Pagamenti veri diversi dal budget</strong><span class="small muted">Es. assicurazione: 50 € al mese nel budget, ma due pagamenti l'anno dal conto. Scrivi date e importi del ${p.anno}.</span></span><span class="sw-k" aria-hidden="true"></span></button><div id="p-pbox" style="display:flex;flex-direction:column;gap:8px"><div id="p-prg"></div><button type="button" class="link" id="p-padd" style="align-self:flex-start">+ Aggiungi pagamento</button></div></div>
    <div class="two"><div class="field"><label for="p-all">Importo da ripetere</label><input id="p-all" inputmode="decimal" placeholder="es. 380"></div><div class="field"><label for="p-from">Dal mese (${p.anno})</label><select id="p-from">${meseOptions(1)}</select></div></div>
    <div class="two"><div class="field"><label for="p-n">Per quanti mesi</label><select id="p-n">${Array.from({length:120},(_,i)=>`<option value="${i+1}" ${i===11?'selected':''}>${i+1}${(i+1)%12===0?` (${(i+1)/12} ${i+1===12?'anno':'anni'})`:''}</option>`).join('')}</select></div><div class="field"><label>&nbsp;</label><button class="pill-btn soft" type="button" id="p-fill" style="height:50px">Compila i mesi</button></div></div>
    <div class="grid12">${MB.map((m,i)=>`<div class="field"><label for="p-m${i}">${m}</label><input id="p-m${i}" inputmode="decimal" class="num" value="${inp(p.importi[i])}"></div>`).join('')}</div>
@@ -1537,6 +1659,10 @@ function sheetPrev(id){
     el.querySelectorAll('[data-tipo]').forEach(b=>b.onclick=()=>{tipo=b.dataset.tipo;sync()});
     $('#p-rate').onclick=()=>$('#p-rate').setAttribute('aria-checked',$('#p-rate').getAttribute('aria-checked')!=='true');
     $('#p-scad').onclick=()=>$('#p-scad').setAttribute('aria-checked',$('#p-scad').getAttribute('aria-checked')!=='true');
+    const CB=cassaBox($('#p-cassa'),{tipo:()=>'prevista',metodo:()=>$('#p-met').value,data:()=>null,tot:()=>0,init:{esce:p.esce||fonteDa(null,p.metodo),feriale:p.feriale}});
+    const PIA=leggiPiano(p.cassa),pdraw=()=>{$('#p-pbox').hidden=!swOn($('#p-pia'));pianoRighe($('#p-prg'),PIA,()=>{})};pdraw();
+    $('#p-pia').onclick=()=>{const b=$('#p-pia');b.setAttribute('aria-checked',!swOn(b));if(swOn(b)&&!PIA.length)PIA.push({data:p.anno+'-06-01',v:null},{data:p.anno+'-12-01',v:null});pdraw()};
+    $('#p-padd').onclick=()=>{PIA.push({data:p.anno+'-12-01',v:null});pdraw()};
     let ext=null;
     $('#p-fill').onclick=()=>{const v=num($('#p-all').value);if(isNaN(v)){toast('Scrivi l\'importo da ripetere');return}const from=+$('#p-from').value-1,n=+$('#p-n').value;for(let i=0;i<12;i++)$('#p-m'+i).value=(i>=from&&i<from+n)?inp(v):'';
       const end=from+n-1;ext={v,list:[]};for(let i=12;i<=end;i++)ext.list.push({anno:p.anno+Math.floor(i/12),m:i%12+1});
@@ -1546,11 +1672,13 @@ function sheetPrev(id){
       if(!imp.some(v=>v!=null)){toast('Inserisci almeno un mese');return}
       const g=parseInt($('#p-g').value,10);const cat=$('#p-cat').value;
       const nd={anno:p.anno,categoria:cat,descrizione:$('#p-desc').value.trim()||catName(cat),tipo,importi:imp,giorno:tipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:tipo!=='budget'&&$('#p-scad').getAttribute('aria-checked')==='true',metodo:$('#p-met').value||null,rate:$('#p-rate').getAttribute('aria-checked')==='true',origine:p.origine||null,effettivi:p.effettivi||{}};
+      const CS=CB.get();let pia=null;if(swOn($('#p-pia'))){pia=pianoNum(PIA);if(pia.some(x=>!okIso(x.data)||!(x.v>0))){toast('Scegli data e importo di ogni pagamento');return}pia.sort((a,b)=>a.data.localeCompare(b.data))}
+      Object.assign(nd,{esce:CS.esce,feriale:CS.feriale,uscite:p.uscite||null,cassa:scriviPiano(pia)});
       const myId=id||newId('previsioni');
       if(ext&&(ext.list.length||ext.trim)){const sid=p.serie||(ext.list.length?myId:null);nd.serie=sid;nd.freq=p.freq||1;SYNC.hold=(SYNC.hold||0)+1;try{
         if(p.serie)for(const x of S.D.previsioni.filter(x=>x.serie===p.serie&&x.anno>p.anno))await del('previsioni/'+x.id);
         await put('previsioni/'+myId,nd);
-        if(ext.list.length){const base=Object.assign({},nd);delete base.anno;delete base.importi;delete base.effettivi;await salvaSerie(base,ext.list,ext.v,sid)}}finally{SYNC.hold--;if(!SYNC.hold)flush()}
+        if(ext.list.length){const base=Object.assign({},nd);delete base.anno;delete base.importi;delete base.effettivi;base.uscite=null;base.cassa=null;await salvaSerie(base,ext.list,ext.v,sid)}}finally{SYNC.hold--;if(!SYNC.hold)flush()}
         close();const u=ext.list[ext.list.length-1];toast(`${id?'Aggiornata':'Inserita'}: ${nd.descrizione}${u?` fino a ${MESI[u.m-1]} ${u.anno}`:' · '+mesiLabel(imp)}`);return}
       nd.serie=p.serie||null;nd.freq=p.freq||null;
       await put('previsioni/'+myId,nd);close();toast(`${id?'Aggiornata':'Inserita'}: ${nd.descrizione} · ${mesiLabel(imp)}`)};
@@ -1687,7 +1815,7 @@ async function creaAnno(n){
     `<p class="sec-title" style="margin:12px 0 4px">Riporto (${P.porta.length})</p><ul class="plist">${P.porta.map(voce).join('')||'<li>Nessuna</li>'}</ul>`+
     (P.salta.length?`<p class="sec-title" style="margin:12px 0 4px">Non riporto (${P.salta.length})</p><ul class="plist muted">${P.salta.map(x=>`<li>${esc(x.p.descrizione)} · ${x.why}</li>`).join('')}</ul>`:'');
   if(!await confirmBox('Crea previsionale '+n,html,'Crea'))return;
-  await batch(async()=>{for(const x of P.porta){const d=clean(x.p);Object.assign(d,{anno:n,importi:x.importi,effettivi:{},serie:null,origine:'previsionale'});await put('previsioni/'+newId('previsioni'),d)}});
+  await batch(async()=>{for(const x of P.porta){const d=clean(x.p);Object.assign(d,{anno:n,importi:x.importi,effettivi:{},serie:null,origine:'previsionale',uscite:null,cassa:scriviPiano(leggiPiano(x.p.cassa).map(q=>({data:piuMesi(q.data,12),v:q.v})))});await put('previsioni/'+newId('previsioni'),d)}});
   S.anno=n;S.mese=1;location.hash='#home';render();toast(`Previsionale ${n} creato: ${P.porta.length} ${P.porta.length===1?'voce':'voci'}`);
 }
 
@@ -1756,10 +1884,22 @@ document.addEventListener('click',async e=>{
     case 'simreset':S.sim={extra:[],netti:{}};render();break;
     case 'simok':simConfirm();break;
     case 'export':esporta();break;
+    case 'lqconto':LQ().conto=k;render();break;
+    case 'lqday':LQ().iso=k;render();break;
+    case 'lqoggi':LQ().iso=isoToday();render();break;
+    case 'lqmese':{const L=LQ(),n=piuMesi(L.iso.slice(0,7)+'-01',+k),o=isoToday();L.iso=n.slice(0,7)===o.slice(0,7)?o:n;render();break}
+    case 'lqflusso':sheetFlusso(k);break;
+    case 'lqspost':sheetSposta(null);break;
+    case 'lqsaldi':sheetSaldi();break;
+    case 'lqcarta':apriEstratto(k);break;
+    case 'estmese':apriEstratto(piuMesi(S.est.am+'-10',+k).slice(0,7));break;
+    case 'estsel':{const r=estCalc().righe.find(x=>x.o.k===k);if(r){S.est.sel[k]=!r.on;render()}break}
+    case 'estok':estSalva();break;
+    case 'estannulla':del('movimenti/estratto-'+S.est.am);toast('Estratto riaperto');break;
     case 'syncnow':flush().then(()=>toast(syncLine()));break;
   }
 });
-document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{const b=smBase(),x=num(t.value);if(!isNaN(x)&&Math.abs(x-b)<0.005)localStorage.removeItem('budget-stipmedio');else localStorage.setItem('budget-stipmedio',t.value)}catch(x){}{const dl=document.getElementById('sm-del');if(dl)dl.hidden=!smCustom();const inf=document.getElementById('sm-info');if(inf)inf.innerHTML=smInfo()}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.dataset&&t.dataset.input==='stipmedio'){try{const b=smBase(),x=num(t.value);if(!isNaN(x)&&Math.abs(x-b)<0.005)localStorage.removeItem('budget-stipmedio');else localStorage.setItem('budget-stipmedio',t.value)}catch(x){}{const dl=document.getElementById('sm-del');if(dl)dl.hidden=!smCustom();const inf=document.getElementById('sm-info');if(inf)inf.innerHTML=smInfo()}const box=document.getElementById('sm-res');if(box)box.innerHTML=smRisultati();return}if(t&&t.dataset&&S.an&&['anq','anmin','anmax'].includes(t.dataset.input)){S.an[t.dataset.input.slice(2)]=t.value;const box=document.getElementById('an-res');if(box)box.innerHTML=anRisultati();return}if(t&&t.dataset&&t.dataset.input==='estb'){S.est.b=t.value;const m=document.getElementById('est-msg');if(m)m.innerHTML=estMsg();return}if(t&&t.dataset&&t.dataset.input==='regq'){S.regQ=t.value;const cb=document.querySelector('[data-qclear]');if(cb)cb.hidden=!t.value;const box=document.getElementById('reg-res');if(box)box.innerHTML=regRisultati()}});
 // Tasto Cerca della tastiera: chiude la tastiera
 document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.id==='reg-q'&&(e.key==='Enter'||e.keyCode===13)){e.preventDefault();t.blur()}});
 // X nella ricerca del Registro: svuota il testo; la tastiera resta com'era (aperta se lo era, altrimenti non compare)
@@ -1934,6 +2074,7 @@ function sheetGruppo(g){
    <div class="field"><label for="g-imp">Importo totale (€)</label><input id="g-imp" class="big num" inputmode="decimal" value="${inp(tot)}"></div>
    <div class="field"><label for="g-cat">Categoria</label><select id="g-cat">${catOptions(s.categoria)}</select></div>
    <div class="field"><label for="g-met">Metodo di pagamento</label><select id="g-met">${metOptions(s.metodo||'')}</select></div>
+   <div id="g-cassa"></div>
    <div class="field"><label for="g-desc">Descrizione</label><input id="g-desc" value="${esc(s.descrizione)}"></div>
    <div class="two"><div class="field"><label for="g-data">Data</label><input id="g-data" type="date" value="${esc(s.data||'')}"></div><div class="field"><label for="g-mese">Primo mese</label><select id="g-mese">${meseOptions(s.mese)}</select></div></div>
    <div class="field"><label>Ripartizione</label><div id="g-ripbox"></div></div>
@@ -1941,9 +2082,10 @@ function sheetGruppo(g){
     const $=q=>el.querySelector(q);const imp=$('#g-imp'),ms=$('#g-mese');
     const RE=ripEditor($('#g-ripbox'),{tot:()=>num(imp.value),start:()=>({anno:start.anno,mese:+ms.value}),init:{mode:'cu',centro:Math.round((qs[0].anno+qs[qs.length-1].anno)/2),rows:qs.map(x=>({am:amKey(x),v:inp(x.importo)}))}});
     imp.addEventListener('input',RE.refresh);ms.addEventListener('change',RE.refresh);
+    const CB=cassaBox($('#g-cassa'),{tipo:()=>'spesa',metodo:()=>$('#g-met').value,data:()=>$('#g-data').value,tot:()=>num(imp.value),init:{esce:s.esce||fonteDa(null,s.metodo),uscita:s.uscita}});$('#g-data').addEventListener('change',()=>CB.refresh());imp.addEventListener('change',()=>CB.importo());
     $('#f-g').onsubmit=async e=>{e.preventDefault();const v=num(imp.value);if(!(v>0)){toast('Importo non valido');return}
-      const R=RE.quote();if(!R.ok){toast(R.err);return}
-      await salvaQuote({data:$('#g-data').value||null,tipo:'spesa',categoria:$('#g-cat').value,descrizione:$('#g-desc').value.trim(),metodo:$('#g-met').value||null},v,R.list,g);
+      const R=RE.quote();if(!R.ok){toast(R.err);return}const CS=CB.get();if(!CS.ok){CB.apri();toast(CS.err);return}
+      await salvaQuote({esce:CS.esce,uscita:CS.uscita,data:$('#g-data').value||null,tipo:'spesa',categoria:$('#g-cat').value,descrizione:$('#g-desc').value.trim(),metodo:$('#g-met').value||null},v,R.list,g);
       close();toast(`Aggiornato: ${eur(v)} · `+R.list.map(q=>MB[q.mese-1]+' '+n2(q.importo)).join(', '))};
     $('#g-del').onclick=async()=>{close();if(!await confirmBox('Elimina uscita ripartita',`Eliminare "${esc(s.descrizione)}" da ${eur(tot)} con tutte le sue ${qs.length} quote?`,'Elimina',true))return;for(const x of qs)await del('movimenti/'+x.id);toast('Uscita eliminata')};
   });
@@ -1996,6 +2138,188 @@ function sheetGruppo(g){
   v.addEventListener('touchend',end,{passive:true});v.addEventListener('touchcancel',()=>{t=null;clear()},{passive:true});
 })();
 
+// ---------- LIQUIDITÀ (dal v83): saldi veri dei conti, separati dal budget. Calcoli in cassa.js ----------
+const LQ=()=>S.liq||(S.liq={conto:'Fineco',iso:isoToday()});
+const flussi=()=>flussiCassa(S.D,today());
+const dataLunga=iso=>['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'][dIso(iso).getDay()]+' '+(+iso.slice(8))+' '+MESI[+iso.slice(5,7)-1]+(+iso.slice(0,4)!==today().getFullYear()?' '+iso.slice(0,4):'');
+const giornoMese=iso=>(+iso.slice(8))+' '+MESI[+iso.slice(5,7)-1]+(+iso.slice(0,4)!==today().getFullYear()?' '+iso.slice(0,4):'');
+const amNome=am=>MESI[+am.slice(5,7)-1]+' '+am.slice(0,4);
+const EYE_=()=>S.priv?'<path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.9 9.9 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>':'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+function lqHd(titolo,back){return `<div class="hh"><a class="icon-btn" href="#${back}" aria-label="Indietro" style="color:inherit">${ICON.prev}</a><h1 class="lq-h1">${titolo}</h1><button class="icon-btn" data-act="priv" aria-pressed="${S.priv}" aria-label="${S.priv?'Mostra gli importi':'Nascondi gli importi'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EYE_()}</svg></button></div>`}
+
+// Home: riga "Liquidità Fineco" e avviso per l'estratto della carta
+function lqHomeRow(row){const F=flussi(),o=isoToday(),s=saldoAl(S.D,F,'Fineco',o);
+  return row('Liquidità Fineco',s==null?'Tocca per inserire i saldi di partenza':'Oggi · al netto della carta '+eur(r2(s-cartaAl(F,o))),s==null?'—':eur(s),s!=null&&s<0?'neg':'','#liquidita')}
+function lqAvviso(){const c=cartaDaConfermare(S.D,flussi(),today());return c?`<button class="dc-badge hh-badge" data-act="lqcarta" data-k="${c.am}">Fineco Credit da confermare · ${eur(c.tot)}</button>`:''}
+
+function vLiquidita(){
+  const L=LQ(),F=flussi(),ogg=isoToday(),am=L.iso.slice(0,7),y=+am.slice(0,4),m=+am.slice(5),dim=new Date(y,m,0).getDate(),off=(new Date(y,m-1,1).getDay()+6)%7;
+  const mie=F.filter(o=>o.conto===L.conto),s=saldoAl(S.D,F,L.conto,L.iso),basi=(S.D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===L.conto),prima=basi.map(x=>x.data).sort()[0]||null;
+  const gg=[...Array(dim).keys()].map(i=>{const n=i+1,iso=am+'-'+pad(n),l=mie.filter(o=>o.data===iso),t=r2(l.reduce((a,o)=>a+o.importo,0)),on=iso===L.iso;
+    return `<button class="lq-d ${iso===ogg?'oggi':''}" data-act="lqday" data-k="${iso}" aria-pressed="${on}" aria-label="${n} ${MESI[m-1]}${l.length?', movimenti '+sgn(t):''}">${n}<span class="num ${t>0?'pos':t<0?'neg':''}">${l.length?(PRIV()?'•':(t>0?'+':t<0?'−':'')+Math.max(1,Math.round(Math.abs(t))).toLocaleString('it-IT')):'&nbsp;'}</span></button>`}).join('');
+  // elenco del giorno: gli acquisti con la carta escono in un addebito unico
+  const day=mie.filter(o=>o.data===L.iso),carta=day.filter(o=>o.acq),altri=day.filter(o=>!o.acq);
+  const righe=altri.map(o=>`<button class="item ${o.prev?'is-prev':''}" data-act="lqflusso" data-k="${esc(o.k)}"><span class="grow"><span class="t">${esc(o.t)}</span><span class="s">${esc([o.fonte==='C/C Fineco'&&o.importo>0?'':o.fonte,o.s].filter(Boolean).join(' · '))}</span></span><span class="amt num ${o.importo>0?'pos':''}">${sgn(o.importo)}</span></button>`);
+  if(carta.length){const c=estrattoConfermato(S.D,am),n=carta.filter(o=>o.tipo!=='adj').length;righe.push(`<button class="item ${c?'':'is-prev'}" data-act="lqcarta" data-k="${am}"><span class="grow"><span class="t">Fineco Credit</span><span class="s">${n} ${n===1?'voce':'voci'} · ${c?'confermato':'da confermare'}</span></span><span class="amt num">${sgn(r2(carta.reduce((a,o)=>a+o.importo,0)))}</span></button>`)}
+  const saldi=basi.filter(x=>x.data===L.iso).map(x=>`<div class="item"><span class="grow"><span class="t">Saldo inserito da te</span><span class="s">a fine giornata</span></span><span class="amt num">${eur(+x.importo)}</span></div>`);
+  // punto più basso nei prossimi 3 mesi
+  let low='';if(saldoAl(S.D,F,L.conto,ogg)!=null){const fine=piuMesi(ogg,3);let b={v:saldoAl(S.D,F,L.conto,ogg),d:ogg};[...new Set(mie.filter(o=>o.data>ogg&&o.data<=fine).map(o=>o.data))].forEach(d=>{const v=saldoAl(S.D,F,L.conto,d);if(v<b.v-0.004)b={v,d}});
+    low=`<section class="card tight"><button class="item" data-act="lqday" data-k="${b.d}"><span class="grow"><span class="t">Punto più basso</span><span class="s">Prossimi 3 mesi · ${b.d===ogg?'oggi':giornoMese(b.d)}</span></span><span class="amt num ${b.v<0?'neg':''}">${eur(b.v)}</span></button></section>`}
+  const sotto=s==null?(prima?`Il primo saldo inserito è del ${giornoMese(prima)}`:'Manca il saldo di partenza'):L.conto==='Fineco'?'Al netto della carta '+eur(r2(s-cartaAl(F,L.iso))):'Saldo del conto '+L.conto;
+  const av=cartaDaConfermare(S.D,F,today());
+  return lqHd('Liquidità','home')+syncBanner()+
+   `<div class="seg" role="group" aria-label="Conto">${CONTI.map(c=>`<button data-act="lqconto" data-k="${c}" aria-pressed="${c===L.conto}">${c}</button>`).join('')}</div>`+
+   (av?`<button class="banner warn" data-act="lqcarta" data-k="${av.am}"><span><strong>Fineco Credit da confermare</strong> · addebito del ${ADD_CARTA} ${MESI[+av.am.slice(5)-1]}, ${eur(av.tot)}</span>${ICON.chev}</button>`:'')+
+   `<div class="lq-top"><span class="lbl">${L.iso===ogg?'Oggi, ':''}${dataLunga(L.iso)}${L.iso>ogg?' · previsione':''}</span><span class="big num ${s!=null&&s<0?'neg':''}">${s==null?'—':eur(s)}</span><span class="lbl num">${sotto}</span></div>`+
+   (basi.length?'':`<section class="card"><h2>Da dove partiamo</h2><p class="note">Apri l'app di ${L.conto} e scrivi il saldo che vedi. Da quel giorno in poi l'app calcola tutto da sola.</p><button class="pill-btn" data-act="lqsaldi" style="justify-content:center">Inserisci i saldi</button></section>`)+
+   `<section class="card lq-cal"><div class="row-head"><button class="ghost" data-act="lqmese" data-k="-1" aria-label="Mese precedente">${ICON.prev}</button><h2>${MESI[m-1]} ${y}</h2><button class="ghost" data-act="lqmese" data-k="1" aria-label="Mese successivo">${ICON.next}</button></div><div class="lq-g lq-w" aria-hidden="true">${['Lu','Ma','Me','Gi','Ve','Sa','Do'].map(x=>`<span>${x}</span>`).join('')}</div><div class="lq-g">${'<span></span>'.repeat(off)}${gg}</div>${L.iso!==ogg?'<button class="link lq-oggi" data-act="lqoggi">Torna a oggi</button>':''}</section>`+
+   `<section class="card tight"><div class="list">${saldi.join('')+righe.join('')||'<p class="empty" style="padding:18px 8px">Nessun movimento in questo giorno</p>'}</div></section>`+low+
+   `<div class="lq-act"><button class="pill-btn soft" data-act="lqspost">Spostamento</button><button class="pill-btn soft" data-act="lqcarta">Estratto conto</button><button class="pill-btn soft" data-act="lqsaldi">Saldi</button></div>`;
+}
+
+// ---------- estratto conto Fineco Credit ----------
+function estAm(){const o=isoToday(),am=o.slice(0,7);if(+o.slice(8)<=ADD_CARTA||cartaDaConfermare(S.D,flussi(),today()))return am;return piuMesi(am+'-10',1).slice(0,7)}
+function apriEstratto(am){S.est={am:am||estAm(),sel:{},b:''};if(S.view==='estratto')render();else location.hash='#estratto'}
+function estCalc(){const E=S.est||(S.est={am:estAm(),sel:{},b:''}),F=flussi(),dentro=estrattoDi(F,E.am),v=estrattoVicini(F,E.am),righe=dentro.map(o=>({o,era:true})).concat(v.map(o=>({o,era:false}))).sort((a,b)=>a.o.acq.localeCompare(b.o.acq));
+  righe.forEach(r=>r.on=r.o.k in E.sel?E.sel[r.o.k]:r.era);return {E,righe,tot:r2(-righe.filter(r=>r.on).reduce((a,r)=>a+r.o.importo,0)),cambi:righe.filter(r=>r.on!==r.era)}}
+function estMsg(){const {E,tot}=estCalc(),b=num(E.b);if(!E.b.trim()||isNaN(b))return '<span class="muted">Scrivi l\'importo della banca per controllare</span>';const d=r2(b-tot);return Math.abs(d)<0.005?'<span class="pos">Coincide con la banca</span>':`<span class="neg">${d>0?'Mancano '+eur(d)+': aggiungi una spesa':'Ci sono '+eur(-d)+' di troppo: togli una spesa'}</span>`}
+function vEstratto(){
+  const {E,righe,tot,cambi}=estCalc(),c=estrattoConfermato(S.D,E.am),add=E.am+'-'+pad(ADD_CARTA),fut=add>isoToday();
+  const riga=r=>{const o=r.o,mob=o.tipo!=='bud';return `<button class="item lq-ck ${r.on?'':'off'}" ${mob?`data-act="estsel" data-k="${esc(o.k)}"`:'disabled'} aria-pressed="${r.on}"><span class="ck" aria-hidden="true">${r.on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>':''}</span><span class="grow"><span class="t">${esc(o.t)}</span><span class="s">${giornoMese(o.acq)}${o.s?' · '+esc(o.s):''}${r.era?'':' · ora addebito '+giornoMese(o.data)}</span></span><span class="amt num ${o.importo>0?'pos':''}">${o.importo>0?'+':''}${eur(Math.abs(o.importo))}</span></button>`};
+  return lqHd('Fineco Credit','liquidita')+
+   `<section class="card lq-cal"><div class="row-head"><button class="ghost" data-act="estmese" data-k="-1" aria-label="Addebito precedente">${ICON.prev}</button><h2>Addebito del ${ADD_CARTA} ${amNome(E.am)}</h2><button class="ghost" data-act="estmese" data-k="1" aria-label="Addebito successivo">${ICON.next}</button></div><div class="lq-top"><span class="big num">${eur(tot)}</span><span class="chip ${c?'ok':'warn'}">${c?'CONFERMATO':'DA CONFERMARE'}</span></div>${c&&c.importo>0&&Math.abs(c.importo-tot)>0.004?`<p class="note" style="text-align:center">Dal conto esce l'importo confermato: ${eur(+c.importo)}</p>`:''}</section>`+
+   `<div class="field"><label for="est-b">Importo sull'estratto della banca (€)</label><input id="est-b" class="num" inputmode="decimal" placeholder="facoltativo" data-input="estb" value="${esc(E.b)}"></div><p class="note" id="est-msg" style="font-weight:700">${estMsg()}</p>`+
+   `<section class="card tight"><div class="list">${righe.filter(r=>r.era).map(riga).join('')||'<p class="empty">Nessun acquisto in questo estratto</p>'}</div></section>`+
+   (righe.some(r=>!r.era)?`<p class="sec-title">Vicine alla chiusura, in un altro estratto</p><section class="card tight"><div class="list">${righe.filter(r=>!r.era).map(riga).join('')}</div></section>`:'')+
+   `<p class="note">Tocca una spesa per toglierla o aggiungerla. Cambia solo il giorno in cui esce dal conto: il budget resta com'è.</p>`+
+   `<div class="actions">${c?'<button class="pill-btn soft" data-act="estannulla">Riapri</button>':''}<button class="pill-btn" data-act="estok" ${fut&&!cambi.length?'disabled':''}>${fut?'Salva le modifiche':c?'Conferma di nuovo':'Conferma l\'addebito'}</button></div>`+
+   (fut&&!cambi.length?`<p class="note">Potrai confermarlo dal ${giornoMese(add)}.</p>`:'');
+}
+// sposta l'uscita di un flusso in un'altra data (solo cassa)
+async function spostaUscita(o,data){
+  if(o.tipo==='ist'){const p=S.D.previsioni.find(x=>x.id===o.id);if(!p)return;const u=leggiUscite(p.uscite);if(data)u[o.m]=data;else delete u[o.m];const nd=clean(p);nd.uscite=scriviUscite(u);await put('previsioni/'+p.id,nd);return}
+  if(o.tipo==='pia'){const p=S.D.previsioni.find(x=>x.id===o.id);if(!p||!data)return;const l=leggiPiano(p.cassa);l[o.idx].data=data;const nd=clean(p);nd.cassa=scriviPiano(l);await put('previsioni/'+p.id,nd);return}
+  const lista=o.tipo==='spo'?S.D.cassa.filter(x=>x.id===o.id):o.gruppo?S.D.movimenti.filter(x=>x.gruppo===o.gruppo):S.D.movimenti.filter(x=>x.id===o.id);if(!lista.length)return;
+  const l=leggiPiano(lista[0].uscita);let nuovo;
+  if(l.length>1){if(!data)return;l[o.idx].data=data;nuovo=scriviPiano(l)}else nuovo=data?data+'=tot':null;
+  for(const x of lista){const nd=clean(x);nd.uscita=nuovo;await put('movimenti/'+x.id,nd)}
+}
+async function estSalva(){const {E,cambi,tot}=estCalc(),add=E.am+'-'+pad(ADD_CARTA),fut=add>isoToday(),b=num(E.b);
+  if(!fut&&E.b.trim()&&!isNaN(b)&&Math.abs(b-tot)>0.004&&!await confirmBox('Gli importi non coincidono',`Le spese segnate fanno ${eur(tot)}, la banca dice ${eur(b)}. Confermando, dal conto esce l'importo della banca. Procedo?`,'Conferma'))return;
+  await batch(async()=>{for(const r of cambi)await spostaUscita(r.o,r.on?add:estrattoAltro(E.am,r.o.acq));
+    if(!fut)await put('movimenti/estratto-'+E.am,{anno:+E.am.slice(0,4),mese:+E.am.slice(5),data:add,tipo:'estratto',categoria:null,descrizione:'Estratto Fineco Credit',importo:r2(E.b.trim()&&!isNaN(b)&&b>0?b:tot),metodo:null,esce:CARTA})});
+  S.est={am:E.am,sel:{},b:''};render();toast(fut?`Estratto aggiornato: ${eur(tot)}`:`Addebito di ${amNome(E.am)} confermato`);
+}
+
+// ---------- fogli ----------
+function sheetFlusso(k){const o=flussi().find(x=>x.k===k);if(!o)return;
+  if(o.tipo==='stip'){S.anno=o.anno;render();sheetStip(o.m);return}
+  if(o.tipo==='bud'){sheetPrev(o.id);return}
+  if(o.tipo==='spo'){sheetSposta(o.id);return}
+  const ist=o.tipo==='ist',p=ist||o.tipo==='pia'?S.D.previsioni.find(x=>x.id===o.id):null;
+  openSheet(o.t,`<form id="f-fl" novalidate style="display:flex;flex-direction:column;gap:14px"><p class="note">${o.importo<0?'Esce da':'Entra su'} ${esc(o.fonte)} · <strong class="num">${eur(Math.abs(o.importo))}</strong>${o.s?' · '+esc(o.s):''}</p>
+   ${ist?`<div class="seg" role="group" aria-label="Cosa correggere"><button type="button" data-q="una">Solo questa volta</button><button type="button" data-q="sempre">Ogni mese</button></div>`:''}
+   <div class="field k-una"><label for="fl-d">${o.importo<0?'Esce il':'Entra il'}</label><input id="fl-d" type="date" value="${o.data}"></div>
+   ${ist?`<div class="k-sempre" style="display:flex;flex-direction:column;gap:14px"><div class="field"><label for="fl-g">Giorno di addebito</label><input id="fl-g" inputmode="numeric" value="${p.giorno||''}" placeholder="es. 25"></div>${ferSwitch('fl-f',p.feriale)}</div>`:''}
+   <p class="note">Cambia la liquidità, non il mese in cui la spesa conta nel budget.</p>
+   <div class="actions"><button class="pill-btn soft" type="button" id="fl-apri">${p?'Apri la previsione':'Apri il movimento'}</button><button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
+    const $=q=>el.querySelector(q);let q='una';const sy=()=>{el.querySelectorAll('[data-q]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.q===q));$('.k-una').hidden=q!=='una';if(ist)$('.k-sempre').hidden=q!=='sempre'};sy();
+    el.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{q=b.dataset.q;sy()});if(ist)swClick($('#fl-f'));
+    $('#fl-apri').onclick=()=>{close();if(p)sheetPrev(p.id);else sheetMov(o.id)};
+    $('#f-fl').onsubmit=async e=>{e.preventDefault();
+      if(q==='sempre'){const g=parseInt($('#fl-g').value,10);if(!(g>=1&&g<=31)){toast('Scrivi un giorno da 1 a 31');return}const fer=swOn($('#fl-f'));
+        await batch(async()=>{for(const x of serieRighe(p).filter(x=>x.anno>=p.anno)){const nd=clean(x);nd.giorno=g;nd.feriale=fer;if(x.id===p.id){const u=leggiUscite(x.uscite);delete u[o.m];nd.uscite=scriviUscite(u)}await put('previsioni/'+x.id,nd)}});close();toast(`${o.t}: ogni mese il ${g}${fer?', o il primo giorno lavorativo dopo':''}`);return}
+      const d=$('#fl-d').value;if(!okIso(d)){toast('Scegli una data');return}await spostaUscita(o,d);close();toast(`${o.t}: ${o.importo<0?'esce':'entra'} il ${giornoMese(d)}`)};
+  },{compact:true});
+}
+const ferSwitch=(id,on)=>`<div class="field"><button type="button" class="switch" id="${id}" role="switch" aria-checked="${on?'true':'false'}"><span class="sw-t"><strong>Weekend e festivi: giorno lavorativo dopo</strong><span class="small muted">Se il giorno di addebito cade di sabato, domenica o in un festivo, esce il primo giorno lavorativo successivo.</span></span><span class="sw-k" aria-hidden="true"></span></button></div>`;
+const swOn=b=>b.getAttribute('aria-checked')==='true',swClick=b=>b.onclick=()=>b.setAttribute('aria-checked',!swOn(b));
+
+function sheetSposta(id){const s=id?S.D.cassa.find(x=>x.id===id):null;let da=s?fonteDa(s.esce):'Fineco Debit',a=s?s.verso:'Revolut';
+  const DA=['Fineco Debit',CARTA,'Revolut','BBVA'],A=['Fineco','Revolut','BBVA','Contanti'];const cb=(cats().find(c=>c.id==='banca')||cats().find(c=>/banca/i.test(c.nome))||{}).id;
+  openSheet(s?'Modifica spostamento':'Spostamento',`<form id="f-sp" novalidate style="display:flex;flex-direction:column;gap:14px">
+   <div class="field"><label for="sp-i">Importo (€)</label><input id="sp-i" class="big num" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${s?inp(s.importo):''}" ${s?'':'data-autofocus'}></div>
+   <div class="field"><label>Da</label><div class="catpick" role="group" aria-label="Da">${DA.map(x=>`<button type="button" data-da="${x}">${x}</button>`).join('')}</div></div>
+   <div class="field"><label>A</label><div class="catpick" role="group" aria-label="A">${A.map(x=>`<button type="button" data-a="${x}">${x}</button>`).join('')}</div></div>
+   <div class="two"><div class="field"><label for="sp-d">Data</label><input id="sp-d" type="date" value="${s?s.data:isoToday()}"></div>${s?'':`<div class="field"><label for="sp-c">Commissione (€)</label><input id="sp-c" class="num" inputmode="decimal" placeholder="0,00"></div>`}</div>
+   <p class="note" id="sp-n"></p>
+   <div class="actions">${s?'<button class="pill-btn danger" type="button" id="sp-del">Elimina</button>':''}<button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
+    const $=q=>el.querySelector(q);const sy=()=>{el.querySelectorAll('[data-da]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.da===da));el.querySelectorAll('[data-a]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.a===a));
+      const d=$('#sp-d').value;$('#sp-n').textContent=!okIso(d)?'Scegli una data.':contoDi(da)===a&&da!==CARTA?'Scegli due conti diversi.':`${contoDi(da)} scende il ${giornoMese(da===CARTA?addebitoCarta(d):d)}${a==='Contanti'?'. I contanti non sono un conto: spariscono dai saldi.':`, ${a} sale il ${giornoMese(d)}.`} Il budget non cambia.`};sy();
+    el.querySelectorAll('[data-da]').forEach(b=>b.onclick=()=>{da=b.dataset.da;sy()});el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{a=b.dataset.a;sy()});$('#sp-d').onchange=sy;
+    $('#f-sp').onsubmit=async e=>{e.preventDefault();const v=num($('#sp-i').value),d=$('#sp-d').value,c=$('#sp-c')?num($('#sp-c').value):NaN;
+      if(!(v>0)){toast('Scrivi un importo maggiore di zero');return}if(!okIso(d)){toast('Scegli una data');return}if(contoDi(da)===a&&da!==CARTA){toast('Scegli due conti diversi');return}
+      if(c>0&&!cb){toast('Crea prima la categoria Banca per la commissione');return}
+      await batch(async()=>{await salvaSposta(id,{importo:v,da,a,data:d,uscita:s&&s.data===d&&fonteDa(s.esce)===da?s.uscita:null});
+        if(c>0)await put('movimenti/'+newId(),{anno:+d.slice(0,4),mese:+d.slice(5,7),data:d,tipo:'spesa',categoria:cb,descrizione:'Commissione ricarica '+a,importo:r2(c),metodo:da,esce:da})});
+      close();toast(`Spostati ${eur(v)} da ${contoDi(da)} a ${a}`)};
+    if(s)$('#sp-del').onclick=async()=>{close();if(await confirmBox('Elimina spostamento',`Eliminare lo spostamento da ${eur(+s.importo)}?`,'Elimina',true)){await del('movimenti/'+s.id);toast('Spostamento eliminato')}};
+  });
+}
+async function salvaSposta(id,{importo,da,a,data,uscita}){await put('movimenti/'+(id||newId()),{anno:+data.slice(0,4),mese:+data.slice(5,7),data,tipo:'spostamento',categoria:null,descrizione:'',importo:r2(importo),metodo:null,esce:da,verso:a,uscita:uscita||null})}
+
+function sheetSaldi(){const old=(S.D.cassa||[]).filter(x=>x.tipo==='saldo').sort((a,b)=>b.data.localeCompare(a.data)).slice(0,6);
+  openSheet('Saldi dei conti',`<form id="f-sa" novalidate style="display:flex;flex-direction:column;gap:14px"><p class="note">Apri le app delle banche e scrivi i saldi che vedi. Valgono a fine giornata: le spese di quel giorno si considerano già comprese. Compila solo i conti che vuoi aggiornare.</p>
+   <div class="field"><label for="sa-d">Saldi del</label><input id="sa-d" type="date" value="${isoToday()}" max="${isoToday()}"></div>
+   ${CONTI.map(c=>`<div class="field"><label for="sa-${c}">${c} (€)</label><input id="sa-${c}" class="num" inputmode="decimal" autocomplete="off" placeholder="Saldo in banca"><p class="note" data-m="${c}"></p></div>`).join('')}
+   <div class="actions"><button class="pill-btn" type="submit">Salva i saldi</button></div>
+   ${old.length?`<p class="sec-title" style="margin-top:4px">Saldi inseriti</p><section class="card tight"><div class="list">${old.map(x=>`<button type="button" class="item" data-del="${esc(x.id)}"><span class="grow"><span class="t">${esc(x.esce)}</span><span class="s">${giornoMese(x.data)} · tocca per eliminare</span></span><span class="amt num">${eur(+x.importo)}</span></button>`).join('')}</div></section>`:''}</form>`,(el,close)=>{
+    const $=q=>el.querySelector(q),F=flussi();
+    const sy=()=>{const d=$('#sa-d').value;CONTI.forEach(c=>{const m=el.querySelector(`[data-m="${c}"]`),v=num($('#sa-'+c).value),s=okIso(d)?saldoAl(S.D,F,c,d):null;
+      m.innerHTML=s==null?'Primo saldo: è la partenza.':isNaN(v)?`Nell'app risulta ${eur(s)}`:Math.abs(r2(v-s))<0.005?'<span class="pos">Coincide</span>':`<span class="neg">Differenza ${sgn(r2(v-s))}</span> · nell'app ${eur(s)}. Controlla se manca una spesa, poi salva.`})};sy();
+    CONTI.forEach(c=>$('#sa-'+c).oninput=sy);$('#sa-d').onchange=sy;
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const x=S.D.cassa.find(y=>y.id===b.dataset.del);close();if(x&&await confirmBox('Elimina saldo',`Eliminare il saldo ${esc(x.esce)} del ${giornoMese(x.data)} (${eur(+x.importo)})?`,'Elimina',true)){await del('movimenti/'+x.id);toast('Saldo eliminato')}});
+    $('#f-sa').onsubmit=async e=>{e.preventDefault();const d=$('#sa-d').value;if(!okIso(d)||d>isoToday()){toast('Scegli una data fino a oggi');return}const L=CONTI.map(c=>[c,num($('#sa-'+c).value)]).filter(([,v])=>!isNaN(v));if(!L.length){toast('Scrivi almeno un saldo');return}
+      await batch(async()=>{for(const [c,v] of L)await put('movimenti/saldo-'+c.toLowerCase()+'-'+d,{anno:+d.slice(0,4),mese:+d.slice(5,7),data:d,tipo:'saldo',categoria:null,descrizione:'Saldo '+c,importo:r2(v),metodo:null,esce:c})});
+      close();toast('Saldi salvati: '+L.map(([c])=>c).join(', '))};
+  });
+}
+
+// ---------- "Esce da" nei moduli ----------
+function memEsce(){try{return JSON.parse(localStorage.getItem('budget-esce')||'{}')}catch(e){return {}}}
+const metDiretto=m=>/fineco|revolut|bbva|contant|amex|debit|credit/i.test(m||'');
+// ricorda il conto solo per i metodi che non lo dicono da soli (es. PayPal)
+function ricordaEsce(met,f){if(metDiretto(met))return;try{const m=memEsce();m[met||'']=f;localStorage.setItem('budget-esce',JSON.stringify(m))}catch(e){}}
+// righe data + importo (rate vere, pagamenti veri)
+function pianoRighe(box,l,cb){box.innerHTML=l.map((r,i)=>`<div class="lq-pr"><input type="date" data-i="${i}" class="pr-d" aria-label="Data del pagamento ${i+1}" value="${r.data||''}"><input data-i="${i}" class="pr-v num" inputmode="decimal" placeholder="0,00" aria-label="Importo del pagamento ${i+1}" value="${r.v==null?'':typeof r.v==='string'?esc(r.v):inp(r.v)}"><button type="button" class="ghost pr-x" data-i="${i}" aria-label="Togli il pagamento ${i+1}">${ICON.close}</button></div>`).join('');
+  box.querySelectorAll('.pr-d').forEach(x=>x.onchange=()=>{l[+x.dataset.i].data=x.value;cb()});box.querySelectorAll('.pr-v').forEach(x=>x.oninput=()=>{l[+x.dataset.i].v=x.value;cb()});box.querySelectorAll('.pr-x').forEach(x=>x.onclick=()=>{l.splice(+x.dataset.i,1);pianoRighe(box,l,cb);cb()})}
+const pianoNum=l=>l.map(r=>({data:r.data,v:typeof r.v==='string'?num(r.v):r.v}));
+// o: {tipo():'spesa'|'reso'|'spot'|'prevista', metodo(), data(), tot(), init:{esce,uscita,feriale}, nuovo}
+function cassaBox(box,o){
+  const I=o.init||{};let esce=I.esce||null,aperto=false,ric='No',l0=leggiPiano(I.uscita),righe=l0.length>1?l0.map(x=>({data:x.data,v:x.v})):null,man=l0.length===1?l0[0].data:null,fer=!!I.feriale;
+  const auto=()=>{const m=o.metodo()||'',k=memEsce()[m];return FONTI.includes(k)?k:fonteDa(null,m)};
+  const f=()=>esce||auto(),sp=()=>o.tipo()==='spesa',prv=()=>o.tipo()==='prevista';
+  const base=()=>{const d=okIso(o.data())?o.data():isoToday();return f()===CARTA&&o.tipo()!=='spot'?addebitoCarta(d):d};
+  box.innerHTML=`<div class="lq-cs"><button type="button" class="lq-sum" aria-expanded="false"><span class="grow"></span><span class="lk">Modifica</span></button><div class="lq-body" hidden>
+   <div class="catpick" role="group" aria-label="Conto">${FONTI.map(x=>`<button type="button" data-esce="${x}">${x}</button>`).join('')}</div>
+   <div class="field c-ric"><label>Ricaricato apposta da</label><div class="seg" role="group" aria-label="Ricaricato apposta da"><button type="button" data-ric="No">No</button><button type="button" data-ric="Fineco Debit">Debit</button><button type="button" data-ric="Fineco Credit">Credit</button></div></div>
+   <div class="field c-rate"><label for="c-n">Come esce</label><select id="c-n"><option value="1">Tutto insieme</option>${Array.from({length:23},(_,i)=>`<option value="${i+2}">A rate vere: ${i+2}</option>`).join('')}</select></div>
+   <div class="field c-data"><label for="c-d" class="c-dl"></label><input id="c-d" type="date"></div>
+   <div class="c-righe"></div><p class="note c-err"></p>${ferSwitch('c-fer',fer)}</div></div>`;
+  const $=q=>box.querySelector(q);swClick($('#c-fer'));
+  const calc=()=>{const fo=f(),noc=!contoDi(fo);if(prv())return {ok:true,esce:fo,feriale:swOn($('#c-fer')),uscita:null,ric:null};
+    if(noc)return {ok:true,esce:fo,uscita:null,ric:null};
+    if(righe){const l=pianoNum(righe),t=o.tot()||0;if(l.some(r=>!okIso(r.data)||!(r.v>0)))return {ok:false,err:'Scegli data e importo di ogni rata'};const d=r2(t-l.reduce((a,r)=>a+r.v,0));if(Math.abs(d)>0.004)return {ok:false,err:d>0?`Mancano ${eur(d)} nelle rate`:`Hai messo ${eur(-d)} in più nelle rate`};l.sort((a,b)=>a.data.localeCompare(b.data));return {ok:true,esce:fo,uscita:scriviPiano(l),ric:null}}
+    return {ok:true,esce:fo,uscita:man&&man!==base()?man+'=tot':null,ric:o.nuovo&&sp()&&['Revolut','BBVA'].includes(fo)&&ric!=='No'?ric:null}};
+  const draw=(tutto)=>{const fo=f(),conto=contoDi(fo),en=!['spesa','prevista'].includes(o.tipo()),R=calc();
+    box.querySelectorAll('[data-esce]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.esce===fo));box.querySelectorAll('[data-ric]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ric===ric));
+    $('.c-ric').hidden=!(o.nuovo&&sp()&&['Revolut','BBVA'].includes(fo));$('.c-rate').hidden=!sp()||!conto;$('.c-data').hidden=prv()||!conto||!!righe;$('.c-dl').textContent=en?'Entra il':'Esce il';$('#c-fer').parentElement.hidden=!prv()||!conto;
+    $('#c-n').value=righe?String(Math.min(24,Math.max(2,righe.length))):'1';$('#c-d').value=man||base();
+    if(tutto!==false){$('.c-righe').innerHTML='';if(righe&&sp()&&conto)pianoRighe($('.c-righe'),righe,()=>draw(false))}
+    $('.c-err').textContent=R.ok?'':R.err;$('.c-err').hidden=R.ok;
+    const quando=!conto?(fo==='AMEX'?'si paga con la rata AmEx':'non tocca i conti'):prv()?(fo===CARTA?`addebito il ${ADD_CARTA} del mese dopo`:'nel giorno di addebito'):righe?`in ${righe.length} rate`:'il '+giornoMese(man||base());
+    $('.lq-sum .grow').innerHTML=`<small>${en?'Entra su':'Esce da'}</small><strong>${esc(fo)}</strong> ${esc(quando)}`;
+    $('.lq-body').hidden=!aperto;$('.lq-sum').setAttribute('aria-expanded',aperto);$('.lk').textContent=aperto?'Chiudi':'Modifica'};
+  $('.lq-sum').onclick=()=>{aperto=!aperto;draw()};
+  box.querySelectorAll('[data-esce]').forEach(b=>b.onclick=()=>{esce=b.dataset.esce;man=null;if(righe)rate(righe.length);draw()});
+  box.querySelectorAll('[data-ric]').forEach(b=>b.onclick=()=>{ric=b.dataset.ric;draw()});
+  const rate=n=>{const q=dividi(o.tot()||0,n);righe=q.map((v,i)=>({data:piuMesi(base(),i),v:v||null}))};
+  $('#c-n').onchange=e=>{const n=+e.target.value;if(n===1)righe=null;else rate(n);man=null;draw()};
+  $('#c-d').onchange=e=>{man=e.target.value||null;draw()};
+  draw();
+  return {get:calc,refresh:()=>draw(),apri:()=>{aperto=true;draw()},metodo:()=>{if(o.nuovo){esce=null;man=null;if(!metDiretto(o.metodo())&&!memEsce()[o.metodo()||''])aperto=true}draw()},importo:()=>{if(righe&&o.nuovo)rate(righe.length);draw()}};
+}
+
 const DEFAULT_URL='https://script.google.com/macros/s/AKfycbzmAef7RJdhtM9Dn0NoSxx6912wUaCX35xGAJ1U8Yl8ChiYU-QmF8G0JEFm39SzCC0_/exec';
 // ---------- dati: Google Sheet tramite Apps Script, con copia locale e coda offline ----------
 const LS={api:'budget-api',cache:'budget-cache',queue:'budget-queue'};
@@ -2008,22 +2332,25 @@ const st=v=>v===null||v===undefined?'':String(v);
 // data AAAA-MM-GG anche se il foglio la restituisce come data con ora
 const isoData=v=>{if(!v)return null;const t=String(v);if(/^\d{4}-\d{2}-\d{2}$/.test(t))return t;const d=new Date(t);if(isNaN(d))return null;const p2=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
 
+const TC_=['spostamento','saldo','estratto'];
 function rawToD(raw){
   raw=raw||{};
   const catAll=(raw.categorie||[]).filter(c=>c.id);const entrate=catAll.filter(c=>st(c.tipo)==='entrata').map(c=>({id:st(c.id),nome:st(c.nome),ordine:nz(c.ordine)||0}));
   const categorie=catAll.filter(c=>st(c.tipo)!=='entrata').map(c=>({id:st(c.id),nome:st(c.nome),tipo:st(c.tipo)||'variabile',ordine:nz(c.ordine)||0,dal:nz(c.dal),al:nz(c.al),noprev:c.noprev===true||String(c.noprev).toUpperCase()==='TRUE'}));
   const metodi=(raw.metodi||[]).map(m=>st(m.nome)).filter(Boolean);
   const riporti={};(raw.riporti||[]).forEach(r=>{if(r.anno!=null)riporti[String(nz(r.anno))]=nz(r.importo)||0});
-  const movimenti=(raw.movimenti||[]).filter(x=>x.id).map(x=>{const o={id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),data:x.data?st(x.data):null,tipo:st(x.tipo),categoria:x.categoria?st(x.categoria):null,descrizione:st(x.descrizione),importo:nz(x.importo)||0,metodo:x.metodo?st(x.metodo):null};
+  const tutti=(raw.movimenti||[]).filter(x=>x.id).map(x=>{const o={id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),data:x.data?st(x.data):null,tipo:st(x.tipo),categoria:x.categoria?st(x.categoria):null,descrizione:st(x.descrizione),importo:nz(x.importo)||0,metodo:x.metodo?st(x.metodo):null,esce:x.esce?st(x.esce):null,uscita:x.uscita?st(x.uscita):null,verso:x.verso?st(x.verso):null};
     if(x.gruppo){o.gruppo=st(x.gruppo);o.quota=st(x.quota);o.totale=nz(x.totale)}return o});
+  // saldi, spostamenti ed estratti conto stanno nello stesso foglio ma non sono movimenti di budget
+  const movimenti=tutti.filter(x=>!TC_.includes(x.tipo)),cassa=tutti.filter(x=>TC_.includes(x.tipo)).map(x=>Object.assign(x,{data:isoData(x.data)}));
   const previsioni=(raw.previsioni||[]).filter(x=>x.id).map(x=>{const eff={};MB_.forEach((m,i)=>{const v=nz(x['Eff '+m]);if(v!=null)eff[String(i+1)]=v});
-    return {id:st(x.id),scadenza:x.scadenza===true||String(x.scadenza).toUpperCase()==='TRUE',anno:nz(x.anno),categoria:st(x.categoria),descrizione:st(x.descrizione),tipo:st(x.tipo)||'certo',giorno:nz(x.giorno),metodo:x.metodo?st(x.metodo):null,serie:x.serie?st(x.serie):null,freq:nz(x.freq),rate:x.rate===true||String(x.rate).toUpperCase()==='TRUE',origine:x.origine?st(x.origine):null,importi:MB_.map(m=>nz(x[m])),effettivi:eff}});
+    return {id:st(x.id),scadenza:x.scadenza===true||String(x.scadenza).toUpperCase()==='TRUE',anno:nz(x.anno),categoria:st(x.categoria),descrizione:st(x.descrizione),tipo:st(x.tipo)||'certo',giorno:nz(x.giorno),metodo:x.metodo?st(x.metodo):null,serie:x.serie?st(x.serie):null,freq:nz(x.freq),rate:x.rate===true||String(x.rate).toUpperCase()==='TRUE',origine:x.origine?st(x.origine):null,esce:x.esce?st(x.esce):null,feriale:x.feriale===true||String(x.feriale).toUpperCase()==='TRUE',uscite:x.uscite?st(x.uscite):null,cassa:x.cassa?st(x.cassa):null,importi:MB_.map(m=>nz(x[m])),effettivi:eff}});
   const stipendi=(raw.stipendi||[]).filter(x=>x.id).map(x=>({id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),netto:nz(x.netto),lordo:nz(x.lordo),stato:st(x.stato)||'confermato',data:isoData(x.data)}));
-  return {config:{nome:'Michele Parente',categorie,entrate,metodi,riporti},movimenti,previsioni,stipendi};
+  return {config:{nome:'Michele Parente',categorie,entrate,metodi,riporti},movimenti,previsioni,stipendi,cassa};
 }
-function prevToRow(d){const r={anno:d.anno,categoria:d.categoria,descrizione:d.descrizione,tipo:d.tipo,giorno:d.giorno??null,metodo:d.metodo??null,scadenza:!!d.scadenza,serie:d.serie??null,freq:d.freq??null,rate:!!d.rate,origine:d.origine??null};
+function prevToRow(d){const r={anno:d.anno,categoria:d.categoria,descrizione:d.descrizione,tipo:d.tipo,giorno:d.giorno??null,metodo:d.metodo??null,scadenza:!!d.scadenza,serie:d.serie??null,freq:d.freq??null,rate:!!d.rate,origine:d.origine??null,esce:d.esce??null,feriale:!!d.feriale,uscite:d.uscite??null,cassa:d.cassa??null};
   MB_.forEach((m,i)=>{r[m]=d.importi?d.importi[i]:null;const e=d.effettivi&&d.effettivi[String(i+1)];r['Eff '+m]=e==null?null:e});return r}
-function movToRow(d){return {anno:d.anno,mese:d.mese,data:d.data||null,tipo:d.tipo,categoria:d.categoria||null,descrizione:d.descrizione||'',importo:d.importo,metodo:d.metodo||null,gruppo:d.gruppo||null,quota:d.quota||null,totale:d.totale??null}}
+function movToRow(d){return {anno:d.anno,mese:d.mese,data:d.data||null,tipo:d.tipo,categoria:d.categoria||null,descrizione:d.descrizione||'',importo:d.importo,metodo:d.metodo||null,gruppo:d.gruppo||null,quota:d.quota||null,totale:d.totale??null,esce:d.esce||null,uscita:d.uscita||null,verso:d.verso||null}}
 function configOps(c){return [
   {op:'replace',col:'categorie',rows:(c.categorie||[]).map(x=>({id:x.id,nome:x.nome,tipo:x.tipo,ordine:x.ordine,dal:x.dal??null,al:x.al??null,noprev:!!x.noprev})).concat((c.entrate||[]).map(x=>({id:x.id,nome:x.nome,tipo:'entrata',ordine:x.ordine,dal:null,al:null})))},
   {op:'replace',col:'metodi',rows:(c.metodi&&c.metodi.length?c.metodi:METODI_DEF).map(n=>({nome:n}))},

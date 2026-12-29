@@ -88,4 +88,4 @@ function computeYear(D,anno,oggi){
   }
   return {anno,std,riporto,riportoIncl,riportoAuto:RI.auto,riportoAvanzo:RI.av,netti:N,totNetti:r2(totNetti),cat:Object.values(cat),mesi,ist};
 }
-if(typeof module!=='undefined')module.exports={computeYear,istanze,nettiAnno,r2,monthState,dataAddebito};
+if(typeof module!=='undefined')module.exports={computeYear,istanze,nettiAnno,r2,monthState,dataAddebito,budgetChiuso};

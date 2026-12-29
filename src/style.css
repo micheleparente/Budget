@@ -417,3 +417,34 @@ body{height:100%;overflow:hidden;background:var(--bg)}
 .an-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:0 4px;border-radius:24px;background:var(--glass);border:1px solid var(--glass-line)}
 .an-nav .ghost{width:44px;height:44px;color:var(--ink)}
 .an-nl{font-size:17px;font-weight:800;text-align:center}
+
+/* ===== Liquidità (v83) ===== */
+.lq-h1{flex:1;min-width:0;font-size:22px;font-weight:800;margin:0}
+.lq-top{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.lq-top .lbl{font-size:14px;font-weight:600;color:var(--sub)}
+.lq-top .big{font-size:clamp(32px,11vw,44px);font-weight:700;letter-spacing:-.045em;line-height:1.15;white-space:nowrap}
+.lq-cal{padding:10px 10px 12px;gap:8px}
+.lq-cal h2{text-align:center}
+.lq-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.lq-w{font-size:12px;font-weight:700;color:var(--sub);text-align:center}
+.lq-d{height:46px;padding:0;border:2px solid transparent;border-radius:12px;background:none;font-size:15px;font-weight:700;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.lq-d span{font-size:10.5px;font-weight:700;letter-spacing:-.2px}
+.lq-d.oggi{border-color:var(--line)}
+.lq-d[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.lq-d[aria-pressed="true"] span{color:inherit}
+.lq-oggi{align-self:center;padding:0}
+.lq-act{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.lq-act .pill-btn{justify-content:center;padding:0 4px;height:48px;font-size:13px;white-space:nowrap}
+.lq-ck .ck{width:26px;height:26px;border-radius:13px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--ink);color:var(--bg);border:2px solid var(--ink)}
+.lq-ck.off .ck{background:none;border-color:var(--var)}
+.lq-ck.off .t,.lq-ck.off .amt{color:var(--sub)}
+.pill-btn:disabled{opacity:.45}
+.lq-cs{background:var(--soft);border-radius:var(--r-sm);padding:2px 14px}
+.lq-sum{width:100%;min-height:52px;background:none;border:0;padding:6px 0;display:flex;align-items:center;gap:10px;text-align:left;font-size:14px}
+.lq-sum .grow{flex:1;min-width:0}
+.lq-sum small{display:block;font-size:12px;font-weight:600;color:var(--sub)}
+.lq-sum .lk{font-weight:700;font-size:13px;text-decoration:underline;flex:none}
+.lq-body{display:flex;flex-direction:column;gap:12px;padding:6px 0 14px}
+.lq-body .catpick button{padding:0 12px}
+.lq-pr{display:grid;grid-template-columns:1.25fr 1fr 40px;gap:8px;align-items:center;margin-bottom:8px}
+.lq-pr input{height:46px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;min-width:0;width:100%;-webkit-appearance:none;appearance:none}

@@ -15,7 +15,7 @@ const { makeFixture } = require('./fixture.js');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.join(ROOT, 'src', 'site');
-const VIEWS = ['home', 'dashboard', 'dettaglio', 'registro', 'analisi', 'entrate', 'altro', 'anno', 'prospetto', 'previsioni', 'categorie', 'simula', 'stipmedio', 'dati'];
+const VIEWS = ['home', 'dashboard', 'dettaglio', 'registro', 'analisi', 'entrate', 'altro', 'anno', 'prospetto', 'previsioni', 'categorie', 'simula', 'stipmedio', 'dati', 'liquidita', 'estratto'];
 const MENSILI = ['home', 'dashboard', 'dettaglio', 'registro'];
 const BAD = /\bNaN\b|undefined|Infinity|\[object /;
 
@@ -140,6 +140,56 @@ async function scenario(browser, sc) {
       await page.evaluate(k => { if (sheetClose) sheetClose(); sheetAdd(k); }, k);
       await page.waitForTimeout(100);
       if (!(await page.locator('#f-add').count())) fail(sc.name, `il modulo "${k}" non si apre`);
+    }
+    await page.evaluate(() => sheetClose && sheetClose());
+
+    // liquidità: saldi di partenza, spesa con carta, rate vere, spostamento, estratto
+    const oggiIso = await page.evaluate(() => isoToday());
+    await page.evaluate(() => { location.hash = '#liquidita'; });
+    await page.waitForTimeout(150);
+    await page.click('.lq-act [data-act=lqsaldi]');
+    await page.fill('#sa-Fineco', '1.450,00'); await page.fill('#sa-Revolut', '20,00');
+    await page.click('#f-sa button[type=submit]');
+    await page.waitForTimeout(900);
+    const saldo = c => page.evaluate(c => saldoAl(S.D, flussi(), c, piuGiorni(isoToday(), 0)), c);
+    if (await saldo('Fineco') !== 1450) fail(sc.name, `saldo Fineco ${await saldo('Fineco')} invece di 1450`);
+    const primaBud = await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi));
+    await page.click('.lq-act [data-act=lqspost]');
+    await page.fill('#sp-i', '50'); await page.click('[data-da="Fineco Credit"]'); await page.click('[data-a="Revolut"]');
+    await page.click('#f-sp button[type=submit]');
+    await page.waitForTimeout(900);
+    const carta0 = await page.evaluate(() => cartaAl(flussi(), isoToday()));
+    if (!(carta0 >= 50)) fail(sc.name, 'la ricarica con Fineco Credit non risulta da addebitare');
+    if (primaBud !== await page.evaluate(() => JSON.stringify(computeYear(S.D, S.anno, today()).mesi))) fail(sc.name, 'saldi e spostamenti hanno cambiato il budget');
+    await page.click('#fab');
+    await page.fill('#a-imp', '90'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova rate');
+    await page.click('#a-cassa .lq-sum'); await page.click('#a-cassa [data-esce="Fineco Credit"]'); await page.selectOption('#c-n', '3');
+    if (await page.locator('#a-cassa .pr-d').count() !== 3) fail(sc.name, 'rate vere: non compaiono 3 righe');
+    await page.click('#f-add button[type=submit]');
+    await page.waitForTimeout(900);
+    const rate = posts.flat().find(o => o.col === 'movimenti' && o.data && o.data.descrizione === 'Prova rate');
+    if (!rate || rate.data.esce !== 'Fineco Credit' || String(rate.data.uscita).split('|').length !== 3) fail(sc.name, 'rate vere non salvate: ' + JSON.stringify(rate && rate.data));
+    // il + per Revolut "ricaricato apposta": spesa e spostamento insieme
+    await page.click('#fab');
+    await page.fill('#a-imp', '40'); await page.selectOption('#a-cat', 'svago'); await page.fill('#a-desc', 'Prova Revolut');
+    await page.click('#a-cassa .lq-sum'); await page.click('#a-cassa [data-esce="Revolut"]'); await page.click('#a-cassa [data-ric="Fineco Debit"]');
+    await page.click('#f-add button[type=submit]');
+    await page.waitForTimeout(900);
+    if (!data.movimenti.some(x => x.tipo === 'spostamento' && x.importo === 40 && x.verso === 'Revolut')) fail(sc.name, 'ricarica apposta: manca lo spostamento');
+    // estratto: tolgo una spesa e salvo, la data di uscita cambia e il budget no
+    await page.evaluate(() => { const f = flussi().find(o => o.t === 'Prova rate'); apriEstratto(f.data.slice(0, 7)); });
+    await page.waitForTimeout(200);
+    await check('estratto con spese');
+    await page.locator('.lq-ck', { hasText: 'Prova rate' }).first().click();
+    await page.click('[data-act=estok]');
+    await page.waitForTimeout(900);
+    const dopoR = data.movimenti.find(x => x.descrizione === 'Prova rate');
+    if (dopoR.uscita === rate.data.uscita) fail(sc.name, 'estratto: la spesa tolta non ha cambiato data');
+    // moduli esistenti con il nuovo riquadro
+    for (const f of ["sheetMov(S.D.movimenti.find(x=>x.tipo==='spesa'&&!x.gruppo).id)", "sheetGruppo(S.D.movimenti.find(x=>x.gruppo).gruppo)", "sheetPrev(S.D.previsioni[0].id)", "sheetFlusso(flussi().find(o=>o.tipo==='ist').k)"]) {
+      await page.evaluate(f => { if (sheetClose) sheetClose(); (0, eval)(f); }, f);
+      await page.waitForTimeout(80);
+      if (!(await page.locator('.sheet').count())) fail(sc.name, 'non si apre: ' + f);
     }
     await page.evaluate(() => sheetClose && sheetClose());
 

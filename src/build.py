@@ -1,6 +1,6 @@
 import re
-css=open('style.css').read(); calc=open('calc.js').read().split("if(typeof module")[0]
-exp=open('export.js').read().split("if(typeof module")[0]; sync=open('sync.js').read(); app=open('app.js').read()
+css=open('style.css').read(); calc=open('calc.js').read().split("if(typeof module")[0]+open('cassa.js').read().split("if(typeof module")[0]
+exp=open('export.js').read().split("if(typeof module")[0]; sync=open('sync.js').read(); app=open('app.js').read()+open('liquidita.js').read()
 m=re.search(r"const ICON=\{(.*?)\n\};",app,re.S).group(1)
 ic=lambda n: re.search(n+r":'(.*?)'",m).group(1)
 html=f'''<!DOCTYPE html>

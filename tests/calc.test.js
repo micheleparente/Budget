@@ -158,7 +158,7 @@ test('lettura del foglio: TRUE/FALSE come testo, colonne Eff, date con ora, righ
 });
 
 test('scrittura e rilettura di una previsione non perdono dati', () => {
-  const p = { id: 'p1', anno: 2026, categoria: 'a', descrizione: 'Rata', tipo: 'certo', giorno: 15, metodo: 'AMEX', scadenza: true, serie: 's', freq: 1, rate: true, origine: null,
+  const p = { id: 'p1', anno: 2026, categoria: 'a', descrizione: 'Rata', tipo: 'certo', giorno: 15, metodo: 'AMEX', scadenza: true, serie: 's', freq: 1, rate: true, origine: null, esce: 'Fineco Credit', feriale: true, uscite: '1=2026-01-16', cassa: null,
     importi: [199, 199, null, 199, 199, 199, 199, 199, 199, 199, 199, 199], effettivi: { 2: 0, 5: 210 } };
   const back = SY.rawToD({ previsioni: [Object.assign({ id: 'p1' }, SY.prevToRow(p))] }).previsioni[0];
   assert.deepEqual(JSON.parse(JSON.stringify(back)), JSON.parse(JSON.stringify(p)));
