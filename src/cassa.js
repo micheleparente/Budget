@@ -53,7 +53,7 @@ function flussiCassa(D,oggi){
   // previsioni con uscite reali diverse dal budget (es. assicurazione: 50 al mese nel budget, due pagamenti veri)
   pr.forEach(p=>{const f=fonteDa(p.esce,p.metodo),l=leggiPiano(p.cassa);l.forEach((q,i)=>{const carta=f===CARTA;add(f,{data:carta?addebitoCarta(q.data):q.data,importo:-(q.v||0),t:p.descrizione,s:l.length>1?`pagamento ${i+1} di ${l.length}`:'',k:'pia:'+p.id+':'+i,tipo:'pia',id:p.id,idx:i,acq:carta?q.data:null,prev:q.data>ogg,sim:simul(p.categoria)})})});
   // budget: la parte non ancora spesa esce a fine mese
-  const bud={};pr.filter(p=>p.tipo==='budget').forEach(p=>{for(let m=1;m<=12;m++){const v=p.importi&&p.importi[m-1];if(v==null||budgetChiuso(p,m)||monthState(p.anno,m,oggi)==='chiuso')continue;const k=p.anno+'-'+m+'-'+p.categoria;(bud[k]=bud[k]||{p,m,v:0}).v+=+v}});
+  const bud={};pr.filter(p=>p.tipo==='budget'&&!leggiPiano(p.cassa).length).forEach(p=>{for(let m=1;m<=12;m++){const v=p.importi&&p.importi[m-1];if(v==null||budgetChiuso(p,m)||monthState(p.anno,m,oggi)==='chiuso')continue;const k=p.anno+'-'+m+'-'+p.categoria;(bud[k]=bud[k]||{p,m,v:0}).v+=+v}});
   Object.values(bud).forEach(({p,m,v})=>{const reale=(D.movimenti||[]).filter(x=>x.anno===p.anno&&x.mese===m&&x.categoria===p.categoria).reduce((a,x)=>a+(x.tipo==='spesa'?+x.importo:x.tipo==='reso'?-x.importo:0),0);
     const f=fonteDa(p.esce,p.metodo),g=isoD(dataAddebito(p.anno,m,31)),carta=f===CARTA;add(f,{data:carta?addebitoCarta(g):g,importo:-Math.max(0,r2(v-reale)),t:p.descrizione,s:'budget non ancora speso',k:'bud:'+p.id+':'+m,tipo:'bud',id:p.id,m,acq:carta?g:null,prev:true,sim:simul(p.categoria)})});
   // stipendi: data di accredito, altrimenti stima (il 9 del mese dopo; 13ª e 14ª il 18)

@@ -17,7 +17,7 @@ function rawToD(raw){
   const categorie=catAll.filter(c=>st(c.tipo)!=='entrata').map(c=>({id:st(c.id),nome:st(c.nome),tipo:st(c.tipo)||'variabile',ordine:nz(c.ordine)||0,dal:nz(c.dal),al:nz(c.al),noprev:c.noprev===true||String(c.noprev).toUpperCase()==='TRUE'}));
   const metodi=(raw.metodi||[]).map(m=>st(m.nome)).filter(Boolean);
   const riporti={};(raw.riporti||[]).forEach(r=>{if(r.anno!=null)riporti[String(nz(r.anno))]=nz(r.importo)||0});
-  const tutti=(raw.movimenti||[]).filter(x=>x.id).map(x=>{const o={id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),data:x.data?st(x.data):null,tipo:st(x.tipo),categoria:x.categoria?st(x.categoria):null,descrizione:st(x.descrizione),importo:nz(x.importo)||0,metodo:x.metodo?st(x.metodo):null,esce:x.esce?st(x.esce):null,uscita:x.uscita?st(x.uscita):null,verso:x.verso?st(x.verso):null,addebito:isoData(x.addebito)};
+  const tutti=(raw.movimenti||[]).filter(x=>x.id).map(x=>{const o={id:st(x.id),anno:nz(x.anno),mese:nz(x.mese),data:isoData(x.data),tipo:st(x.tipo),categoria:x.categoria?st(x.categoria):null,descrizione:st(x.descrizione),importo:nz(x.importo)||0,metodo:x.metodo?st(x.metodo):null,esce:x.esce?st(x.esce):null,uscita:x.uscita?st(x.uscita):null,verso:x.verso?st(x.verso):null,addebito:isoData(x.addebito)};
     if(x.gruppo){o.gruppo=st(x.gruppo);o.quota=st(x.quota);o.totale=nz(x.totale)}return o});
   // saldi, spostamenti ed estratti conto stanno nello stesso foglio ma non sono movimenti di budget
   const movimenti=tutti.filter(x=>!TC_.includes(x.tipo)),cassa=tutti.filter(x=>TC_.includes(x.tipo)).map(x=>Object.assign(x,{data:isoData(x.data)}));
@@ -44,24 +44,31 @@ function applyLocal(raw,ops){
     const row=Object.assign({},o.data,{id:o.id});if(i>=0)raw[o.col][i]=row;else raw[o.col].push(row)});
   return raw;
 }
-function publish(){S.D=rawToD(SYNC.raw);S.ready=true;schedule()}
+function publish(mia){S.D=rawToD(SYNC.raw);S.ready=true;schedule(mia)}
 async function enqueue(ops){
   SYNC.raw=applyLocal(SYNC.raw,ops);lsSet(LS.cache,SYNC.raw);
   SYNC.queue=SYNC.queue.concat(ops);lsSet(LS.queue,SYNC.queue);
-  publish();if(!SYNC.hold)flush();
+  publish(true);if(!SYNC.hold)flush();
 }
 // più scritture in un solo invio (tutto o niente)
 async function batch(fn){SYNC.hold=(SYNC.hold||0)+1;try{return await fn()}finally{SYNC.hold--;if(!SYNC.hold)flush()}}
+// se la rete resta appesa, dopo ATTESA_MAX rinuncio e riprovo: rimandare le stesse modifiche non crea doppioni
+const ATTESA_MAX=60000;
 async function call(method,body){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),ATTESA_MAX);
+  try{return await call_(method,body,ac.signal)}catch(e){throw ac.signal.aborted?new Error('la rete non risponde'):e}finally{clearTimeout(tm)}
+}
+async function call_(method,body,signal){
   const u=SYNC.api.url;
-  const r=method==='GET'?await fetch(u+(u.includes('?')?'&':'?')+'key='+encodeURIComponent(SYNC.api.key)+'&t='+Date.now(),{redirect:'follow'})
-    :await fetch(u,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:SYNC.api.key},body))});
+  const r=method==='GET'?await fetch(u+(u.includes('?')?'&':'?')+'key='+encodeURIComponent(SYNC.api.key)+'&t='+Date.now(),{signal,redirect:'follow'})
+    :await fetch(u,{signal,method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:SYNC.api.key},body))});
   if(!r.ok)throw new Error('http '+r.status);
   const j=await r.json();if(!j.ok)throw new Error(j.error||'errore');return j;
 }
 async function flush(){
   if(!SYNC.api)return;
-  if(SYNC.busy)return new Promise(r=>setTimeout(()=>r(flush()),400));
+  // richieste arrivate mentre una è in corso: ne basta una sola dopo, per tutte
+  if(SYNC.busy)return SYNC.dopo=SYNC.dopo||new Promise(r=>{const f=()=>{if(SYNC.busy)setTimeout(f,200);else{SYNC.dopo=null;r(flush())}};setTimeout(f,200)});
   SYNC.busy=true;
   try{
     if(SYNC.queue.length){const sent=SYNC.queue.slice();const j=await call('POST',{ops:sent});
@@ -83,20 +90,29 @@ async function put(path,data){
 }
 async function del(path){const [col,id]=path.split('/');await enqueue([{op:'delete',col,id}])}
 async function saveConfig(c){await put('config/main',c)}
-let started=false;
+let started=false,ascolto=false;
+function ascolta(){if(ascolto)return;ascolto=true;giornoApp=isoToday();
+  setInterval(()=>{if(document.visibilityState==='visible'){nuovoGiorno();flush()}},60000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){nuovoGiorno();flush()}});
+  window.addEventListener('online',()=>{SYNC.online=true;flush();schedule()});
+  window.addEventListener('offline',()=>{SYNC.online=false;schedule()});
+}
+// l'app resta aperta sul telefono anche per giorni: se era sul mese in corso, al cambio di giorno segue quello nuovo
+let giornoApp=null;
+function nuovoGiorno(){const o=isoToday(),p=giornoApp;if(o===p||sheetClose)return;giornoApp=o;
+  if(S.anno===+p.slice(0,4)&&S.mese===+p.slice(5,7)){S.anno=+o.slice(0,4);S.mese=+o.slice(5,7)}
+  if(S.liq&&S.liq.iso===p)S.liq.iso=o;
+  schedule()}
 function start(){
   if(SYNC.raw)publish();
   if(!started){started=true;splashStart()}
   if(!SYNC.api){S.ready=true;S.view='collega';schedule();splashEnd();return}
   flush().then(()=>splashEnd(SYNC.err?(SYNC.raw?'Non riesco a sincronizzare: ti mostro i dati salvati sul telefono':'Non riesco a raggiungere i dati'):null));
-  setInterval(()=>{if(document.visibilityState==='visible')flush()},60000);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')flush()});
-  window.addEventListener('online',()=>{SYNC.online=true;flush();schedule()});
-  window.addEventListener('offline',()=>{SYNC.online=false;schedule()});
+  ascolta();
 }
 async function collega(url,key){
   SYNC.api={url:url.trim(),key:key.trim()};
-  try{const j=await call('GET');lsSet(LS.api,SYNC.api);SYNC.raw=applyLocal(j.data,SYNC.queue);lsSet(LS.cache,SYNC.raw);SYNC.last=new Date();SYNC.err=null;publish();setInterval(()=>{if(document.visibilityState==='visible')flush()},60000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')flush()});checkRiporto();return true}
+  try{const j=await call('GET');lsSet(LS.api,SYNC.api);SYNC.raw=applyLocal(j.data,SYNC.queue);lsSet(LS.cache,SYNC.raw);SYNC.last=new Date();SYNC.err=null;publish();ascolta();checkRiporto();return true}
   catch(e){SYNC.api=lsGet(LS.api,null);throw e}
 }
 function syncLine(){

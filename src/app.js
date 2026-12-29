@@ -68,12 +68,18 @@ function anni(){const t=today().getFullYear();const s=new Set([t,t+1,S.anno]);S.
 function previsionaleCreato(a){return S.D.previsioni.some(p=>p.anno===a&&(p.origine==='previsionale'||/^Stima da /.test(p.descrizione||'')))}
 function haDati(a){return S.D.previsioni.some(p=>p.anno===a)||S.D.movimenti.some(p=>p.anno===a)}
 
+// riga del foglio di una mensilità: quella che esiste già, altrimenti AAAA-MM
+const idStip=(a,m)=>(S.D.stipendi.find(x=>x.anno===a&&x.mese===m)||{}).id||a+'-'+pad(m);
 function clean(o){const d=Object.assign({},o);delete d.id;return d}
 
 // ---------- render ----------
 let raf=0;// un aggiornamento dei dati che arriva mentre una pagina scorre o un tasto è premuto aspetta la fine del gesto
 let inAttesa=false;
-function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(SW.occupato()||PR.occupato()){inAttesa=true;return}render()})}
+// lo stesso se stai scrivendo in un campo della pagina: ridisegnarla chiuderebbe la tastiera. mia = modifica fatta da te, si vede subito
+let mia_=false;
+const staScrivendo=()=>{const a=document.activeElement;return !!(a&&a.matches&&a.matches('#view input,#view textarea'))};
+function schedule(mia){if(mia===true)mia_=true;if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(SW.occupato()||PR.occupato()||(staScrivendo()&&!mia_)){inAttesa=true;return}mia_=false;render()})}
+document.addEventListener('focusout',()=>setTimeout(riprendi,350));
 function riprendi(){if(inAttesa){inAttesa=false;schedule()}}
 const VIEWS=['collega','home','dashboard','dettaglio','registro','analisi','entrate','altro','anno','prospetto','previsioni','categorie','simula','stipmedio','dati','liquidita','estratto'];
 function tabOf(v){return v==='liquidita'||v==='estratto'?'home':v==='analisi'?'registro':v==='dettaglio'||v==='anno'?'dashboard':['home','dashboard','registro'].includes(v)?v:'altro'}
@@ -417,12 +423,12 @@ function anMesi(){const A=S.an,out=[];const t=today();
   if(A.per==='trim'){const q0=Math.floor((S.mese-1)/3)*3;for(let i=1;i<=3;i++)out.push({anno:S.anno,m:q0+i});return out}
   if(A.per==='anno'){for(let i=1;i<=12;i++)out.push({anno:S.anno,m:i});return out}
   if(A.per==='tutto'){const ys=[...new Set(S.D.movimenti.map(x=>x.anno).concat(S.D.previsioni.map(x=>x.anno)))].sort();if(!ys.length)ys.push(S.anno);for(const y of ys)for(let i=1;i<=12;i++)out.push({anno:y,m:i});return out}
-  const da=A.da||(S.anno+'-01'),a=A.a||(S.anno+'-12');let [y0,m0]=da.split('-').map(Number);const [y1,m1]=a.split('-').map(Number);
+  const [da,a]=[A.da||(S.anno+'-01'),A.a||(S.anno+'-12')].sort();let [y0,m0]=da.split('-').map(Number);const [y1,m1]=a.split('-').map(Number);
   while(y0*12+m0<=y1*12+m1){out.push({anno:y0,m:m0});m0++;if(m0>12){m0=1;y0++}}return out}
 function anPerLabel(){const A=S.an,ms=anMesi();if(A.per==='mese')return MESI[S.mese-1]+' '+S.anno;if(A.per==='trim')return `${MESI[ms[0].m-1]} – ${MESI[ms[2].m-1]} ${S.anno}`;if(A.per==='anno')return 'Anno '+S.anno;if(!ms.length)return 'Nessun mese';const f=ms[0],l=ms[ms.length-1];return `${MB[f.m-1]} ${f.anno} – ${MB[l.m-1]} ${l.anno}`}
 function anIsReso(r){return r.k==='mov'&&r.x.tipo==='reso'}
 function anFonte(r){return r.k==='stip'?'Stipendi':r.k==='rip'?'Riporto':(entName(r.cat)||'Entrate spot')}
-function anRighe(){const A=S.an,q=(A.q||'').trim().toLowerCase(),mn=parseFloat(String(A.min).replace(',','.')),mx=parseFloat(String(A.max).replace(',','.'));
+function anRighe(){const A=S.an,q=(A.q||'').trim().toLowerCase(),mn=num(A.min),mx=num(A.max);
   const out=[];
   for(const {anno,m} of anMesi()){let rows=righeMese(anno,m).filter(r=>r.k!=='rip');
     rows=rows.filter(r=>A.prev||r.stato==='effettivo');
@@ -788,7 +794,9 @@ function sheetAdd(kind='uscita'){
         const anni=await salvaSerie({categoria:cat,descrizione:desc||catName(cat),tipo:ptipo,giorno:ptipo!=='budget'&&g>=1&&g<=31?g:null,scadenza:ptipo!=='budget'&&$('#a-scad').getAttribute('aria-checked')==='true',metodo:met,freq:+$('#a-pf').value,rate:$('#a-rate').getAttribute('aria-checked')==='true',esce:cs.esce,feriale:!!CS.feriale},ms_,v,null);
         const u=ms_[ms_.length-1];close();toast(`Prevista: ${desc||catName(cat)} ${eur(v)} · ${ms_.length} ${ms_.length===1?'mese':'mesi'}${anni.length>1?` fino a ${MESI[u.m-1]} ${u.anno}`:''}`);return}const data=d.value||null;
       if(verso==='entrata'&&sub==='stipendio'){const m=+$('#a-sm').value,l=num($('#a-lordo').value);
-        const sd=$('#a-sdata').value||null;await put('stipendi/'+S.anno+'-'+pad(m),{anno:S.anno,mese:m,netto:r2(v),lordo:isNaN(l)?null:r2(l),stato:'confermato',data:sd});close();toast(`Inserito: stipendio ${nomeStip(m)} ${eur(v)} netto (confermato${sd?' il '+dataBreve(sd):''})`);return}
+        const sd=$('#a-sdata').value||null,gia=S.D.stipendi.find(x=>x.anno===S.anno&&x.mese===m);
+        if(gia&&gia.stato==='confermato'&&!await confirmBox('Stipendio già confermato',`Per ${nomeStip(m)} ${S.anno} c'è già un netto confermato di ${eur(+gia.netto)}. Lo sostituisco con ${eur(v)}?`,'Sostituisci',true))return;
+        await put('stipendi/'+idStip(S.anno,m),{anno:S.anno,mese:m,netto:r2(v),lordo:isNaN(l)?(gia&&gia.stato==='confermato'?gia.lordo:null):r2(l),stato:'confermato',data:sd});close();toast(`Inserito: stipendio ${nomeStip(m)} ${eur(v)} netto (confermato${sd?' il '+dataBreve(sd):''})`);return}
       const R=RE.quote();if(!R.ok){RE.apri();toast(R.err);return}const {anno:annoAdd,mese,addebito}=R.list[0];
       if(verso==='entrata'&&sub==='spot'){await put('movimenti/'+newId('movimenti'),{anno:annoAdd,mese,addebito,data,tipo:'spot',categoria:$('#a-ecat').value||null,descrizione:desc||entName($('#a-ecat').value)||'Entrata',importo:r2(v),metodo:met,...cs});close();toast(`Inserito: +${eur(v)} entrata spot${$('#a-ecat').value?' '+entName($('#a-ecat').value):''} · ${nomeAddebito(annoAdd,mese)}`);return}
       const cat=sel.value;
@@ -950,7 +958,7 @@ function sheetStip(m){
       const nm=+el.querySelector('#st-m').value;const dt=st==='confermato'?(el.querySelector('#st-d').value||null):null;
       if(nm!==m){const other=S.D.stipendi.find(x=>x.anno===S.anno&&x.mese===nm);
         if(other){close();if(!await confirmBox('Mensilità già presente',`Per ${nomeStip(nm)} ${S.anno} c'è già un netto di ${eur(+other.netto)}. Lo sostituisco con questo?`,'Sostituisci',true))return}}
-      await put('stipendi/'+S.anno+'-'+pad(nm),{anno:S.anno,mese:nm,netto:r2(n),lordo:isNaN(l)?null:r2(l),stato:st,data:dt});
+      await put('stipendi/'+idStip(S.anno,nm),{anno:S.anno,mese:nm,netto:r2(n),lordo:isNaN(l)?null:r2(l),stato:st,data:dt});
       if(nm!==m&&doc)await del('stipendi/'+doc.id);
       if(sheetClose)close();toast(nm!==m&&doc?`Netto spostato da ${nomeStip(m)} a ${nomeStip(nm)}: ${eur(n)}`:`Stipendio ${nomeStip(nm)}: ${eur(n)} (${st}${dt?' il '+dataBreve(dt):''})`)};
     if(doc)el.querySelector('#st-del').onclick=async()=>{close();if(await confirmBox('Elimina netto',`Eliminare il netto di ${nomeStip(m)} ${S.anno}? Tornerà alla stima anno precedente, se c'è.`,'Elimina',true)){await del('stipendi/'+doc.id);toast('Netto eliminato')}};
@@ -1024,10 +1032,13 @@ function sheetSimNetto(){
   });
 }
 async function simConfirm(){
-  const n=S.sim.extra.length,k=Object.keys(S.sim.netti).length;
-  if(!await confirmBox('Salva la simulazione',`Diventano dati reali: ${n} ${n===1?'previsione':'previsioni'} (tipo variabile) e ${k} ${k===1?'netto':'netti'} (stato simulato). Confermi?`,'Salva'))return;
+  // un netto già confermato (ricevuto) non si sostituisce mai con uno ipotetico
+  const conf=m=>S.D.stipendi.some(x=>x.anno===S.anno&&x.mese===+m&&x.stato==='confermato'),fermi=Object.keys(S.sim.netti).filter(conf),netti=Object.entries(S.sim.netti).filter(([m])=>!conf(m));
+  const n=S.sim.extra.length,k=netti.length;
+  if(!await confirmBox('Salva la simulazione',`Diventano dati reali: ${n} ${n===1?'previsione':'previsioni'} (tipo variabile) e ${k} ${k===1?'netto':'netti'} (stato simulato).${fermi.length?` Non tocco i netti già confermati: ${fermi.map(m=>nomeStip(+m)).join(', ')}.`:''} Confermi?`,'Salva'))return;
+  await batch(async()=>{
   for(const e of S.sim.extra)await put('previsioni/'+newId('previsioni'),{anno:e.anno||S.anno,categoria:e.categoria,descrizione:e.descrizione,tipo:'variabile',giorno:null,importi:e.importi,effettivi:{}});
-  for(const [m,v] of Object.entries(S.sim.netti)){const s=S.D.stipendi.find(x=>x.anno===S.anno&&x.mese===+m);await put('stipendi/'+S.anno+'-'+pad(+m),{anno:S.anno,mese:+m,netto:v,lordo:s?s.lordo:null,data:s&&s.data||null,stato:s&&s.stato==='confermato'?'confermato':'simulato'})}
+  for(const [m,v] of netti){const s=S.D.stipendi.find(x=>x.anno===S.anno&&x.mese===+m);await put('stipendi/'+idStip(S.anno,+m),{anno:S.anno,mese:+m,netto:v,lordo:s?s.lordo:null,data:null,stato:'simulato'})}});
   S.sim={extra:[],netti:{}};render();toast('Simulazione salvata nei dati');
 }
 // previsioni dell'anno prima che passano all'anno n (regola di Michele, 10/11/2026):
@@ -1098,7 +1109,7 @@ document.addEventListener('click',async e=>{
     case 'regf':S.regF=k;render();break;
     case 'regcat':S.regCat=id;S.regF='tutti';if(S.view!=='registro')location.hash='#registro';else render();break;
     case 'chiusura':sheetChiusura();break;
-    case 'godaconf':S.regF='daconf';S.regCat='tutte';const fm=Y().ist.find(i=>i.stato==='daconfermare');if(fm)S.mese=fm.m;location.hash='#registro';break;
+    case 'godaconf':S.regF='daconf';S.regCat='tutte';const fm=Y().ist.find(i=>i.stato==='daconfermare');if(fm)S.mese=fm.m;if(S.view!=='registro')location.hash='#registro';else render();break;
     case 'editmov':sheetMov(id);break;
     case 'editist':sheetIst(id,+k);break;
     case 'editprev':sheetPrev(id);break;
