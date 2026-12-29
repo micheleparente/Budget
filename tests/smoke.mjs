@@ -104,6 +104,32 @@ async function scenario(browser, sc) {
   }
 
   if (sc.interact) {
+    // frecce e swipe passano da Dicembre a Gennaio dell'anno dopo (e ritorno) in tutte le pagine mensili
+    const dove = () => page.evaluate(() => S.anno + '-' + S.mese);
+    const swipe = async dir => {
+      await page.evaluate(dir => { const v = document.getElementById('view'), x0 = dir > 0 ? 330 : 60, el = v.firstElementChild;
+        const ev = (n, x) => { const o = new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 }); el.dispatchEvent(new TouchEvent(n, { bubbles: true, cancelable: true, touches: n === 'touchend' ? [] : [o], changedTouches: [o] })); };
+        ev('touchstart', x0); ev('touchmove', x0 - dir * 40); ev('touchmove', x0 - dir * 220);
+        window.__gh = (document.querySelector('.pg-ghost') || { innerText: '' }).innerText; ev('touchend', x0 - dir * 220); }, dir);
+      await page.waitForTimeout(500);
+    };
+    for (const v of MENSILI) {
+      await page.evaluate(([v, a]) => { S.anno = a; S.mese = 12; S.detCat = 'spesa'; location.hash = '#' + v; render(); }, [v, Y]);
+      await page.waitForTimeout(100);
+      if (v !== 'dettaglio') {
+        await page.click('#view [data-act=mnext]'); if (await dove() !== `${Y + 1}-1`) fail(sc.name, `${v}: freccia avanti da Dicembre porta a ${await dove()}`);
+        await page.click('#view [data-act=mprev]'); if (await dove() !== `${Y}-12`) fail(sc.name, `${v}: freccia indietro da Gennaio porta a ${await dove()}`);
+      }
+      await swipe(1); if (await dove() !== `${Y + 1}-1`) fail(sc.name, `${v}: swipe avanti da Dicembre porta a ${await dove()}`);
+      if (!(await page.evaluate(() => window.__gh)).includes('Gennaio')) fail(sc.name, `${v}: durante lo swipe non si vede Gennaio`);
+      await check(`${v} dopo il cambio d'anno`);
+      await swipe(-1); if (await dove() !== `${Y}-12`) fail(sc.name, `${v}: swipe indietro da Gennaio porta a ${await dove()}`);
+    }
+    // oltre l'ultimo anno disponibile ci si ferma
+    await page.evaluate(() => { const l = anni(); S.anno = l[l.length - 1]; S.mese = 12; location.hash = '#home'; render(); });
+    await page.waitForTimeout(100);
+    const fine = await dove(); await swipe(1);
+    if (await dove() !== fine || !(await page.locator('#view [data-act=mnext]').isDisabled())) fail(sc.name, 'oltre l\'ultimo anno la navigazione non si ferma');
     // il modulo mette il cursore sull'importo dopo 60 ms: aspetto, altrimenti il robot scrive nel campo sbagliato
     const fuoco = q => page.waitForFunction(q => document.activeElement === document.querySelector(q), q);
     await page.evaluate(() => { S.anno = new Date().getFullYear(); S.mese = new Date().getMonth() + 1; location.hash = '#home'; });
