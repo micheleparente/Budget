@@ -659,9 +659,9 @@ function estrattoVicini(F,am){const add=am+'-'+c2(ADD_CARTA),fine=piuMesi(am+'-'
 function opzioniAddebito(D,o){const uno=piuMesi(o.acq.slice(0,7)+'-'+c2(ADD_CARTA),1),ora=o.data.slice(0,8)+c2(ADD_CARTA);
   const l=o.rate?[piuMesi(ora,-1),ora,piuMesi(ora,1)]:[uno,piuMesi(uno,1),ora];
   return [...new Set(l)].filter(d=>d>=uno&&(d===ora||!estrattoConfermato(D,d.slice(0,7)))).sort()}
-// "In forse": alla banca conta la data di registrazione, che arriva qualche giorno dopo l'acquisto. Le spese con la carta dal 23 a fine mese
+// "In forse": alla banca conta la data di registrazione, che arriva qualche giorno dopo l'acquisto. Le spese con la carta dal 25 a fine mese
 // possono quindi finire nell'estratto del mese o in quello dopo. Restano in forse finché quell'estratto non è confermato (o passato) o finché non lo dice Michele.
-const FORSE_DA=23; // caso reale: operazione del 23/12 registrata il 28/12, e l'estratto a volte chiude il 27
+const FORSE_DA=25; // scelto da Michele (29/12/2026): non cambiarlo senza chiederglielo
 function inForse(D,o,oggi){if(!o.acq||o.fissa||['adj','bud'].includes(o.tipo)||+o.acq.slice(8)<FORSE_DA)return null;
   const uno=piuMesi(o.acq.slice(0,7)+'-'+c2(ADD_CARTA),1),due=piuMesi(uno,1);const ogg=isoD(oggi);if(estrattoConfermato(D,uno.slice(0,7))||uno.slice(0,7)<ogg.slice(0,7))return null;
   if(uno<=ogg&&!(D.cassa||[]).some(x=>x.tipo==='saldo'&&x.esce==='Fineco'&&x.data<uno))return null; // addebito già passato prima della partenza: non c'è nulla da confermare

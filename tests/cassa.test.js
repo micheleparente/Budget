@@ -100,9 +100,9 @@ test('testi salvati nel foglio: andata e ritorno', () => {
   assert.equal(C.scriviUscite(C.leggiUscite('6=2027-06-28|1=2027-01-11')), '1=2027-01-11|6=2027-06-28');
 });
 
-test('in forse: spese con la carta dal 23 a fine mese, con addebito minimo e massimo', () => {
+test('in forse: spese con la carta dal 25 a fine mese, con addebito minimo e massimo', () => {
   const k = { esce: 'Fineco Credit' }, dic = new Date(2026, 11, 29);
-  const D = base({ movimenti: [spesa('2026-11-29', 16, k), spesa('2026-12-22', 10, k), spesa('2026-12-27', 28.89, k), spesa('2026-12-30', 5, k)] });
+  const D = base({ movimenti: [spesa('2026-11-29', 16, k), spesa('2026-12-24', 10, k), spesa('2026-12-27', 28.89, k), spesa('2026-12-30', 5, k)] });
   const f = () => C.flussiCassa(D, oggi), forse = o => f().filter(x => C.inForse(D, x, o)).map(x => x.acq);
   eq(forse(dic), ['2026-12-27', '2026-12-30']); // il 29/11 è già deciso: l'estratto di Novembre è passato
   eq(C.estrattoForbice(D, f(), '2027-01', dic), { min: 26, max: 59.89, n: 2 });
