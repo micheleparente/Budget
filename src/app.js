@@ -1149,6 +1149,7 @@ document.addEventListener('click',async e=>{
     case 'lqflusso':sheetFlusso(k);break;
     case 'lqspost':sheetSposta(null);break;
     case 'lqsaldi':sheetSaldi();break;
+    case 'lqsaldo':sheetSaldo(LQ().conto);break;
     case 'lqcarta':apriEstratto(k);break;
     case 'estmese':apriEstratto(piuMesi(S.est.am+'-10',+k).slice(0,7));break;
     case 'estsel':sheetAddebito(k);break;

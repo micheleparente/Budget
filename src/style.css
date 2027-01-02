@@ -423,6 +423,7 @@ body{height:100%;overflow:hidden;background:var(--bg)}
 .lq-top{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
 .lq-top .lbl{font-size:14px;font-weight:600;color:var(--sub)}
 .lq-top .big{font-size:clamp(32px,11vw,44px);font-weight:700;letter-spacing:-.045em;line-height:1.15;white-space:nowrap}
+.lq-top .lq-agg{height:44px;margin-top:10px;background:var(--card);box-shadow:0 0 0 1px var(--line)}
 .lq-cal{padding:10px 10px 12px;gap:8px}
 .lq-cal h2{text-align:center}
 .lq-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}

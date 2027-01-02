@@ -211,6 +211,19 @@ async function scenario(browser, sc) {
     const saldo = c => page.evaluate(c => saldoAl(S.D, flussi(), c, piuGiorni(isoToday(), 0)), c);
     if (await saldo('Fineco') !== 1450) fail(sc.name, `saldo Fineco ${await saldo('Fineco')} invece di 1450`);
     if (!(await page.locator('#view', { hasText: 'Punto più basso di' }).count())) fail(sc.name, 'Liquidità: manca il punto più basso del mese');
+    // v94: aggiorno solo il saldo di un conto, senza spese (budget, spese e altri conti identici)
+    const foto = () => page.evaluate(() => JSON.stringify([S.D.movimenti, S.D.previsioni, computeYear(S.D, S.anno, today()).mesi]));
+    const fotoPrima = await foto();
+    await page.click('[data-act=lqconto][data-k=Revolut]'); await page.click('[data-act=lqsaldo]'); await fuoco('#s1-v');
+    await page.fill('#s1-v', '12,50');
+    if (!/Scende di 7,50/.test(await page.locator('#s1-m').innerText())) fail(sc.name, 'aggiorna saldo: ' + await page.locator('#s1-m').innerText());
+    if (process.env.FOTO) await page.screenshot({ path: `${process.env.FOTO}/foglio-${sc.name.replace(/\W+/g, '_')}.png` });
+    await page.click('#f-s1 button[type=submit]'); await page.waitForTimeout(900);
+    if (await saldo('Revolut') !== 12.5 || await saldo('Fineco') !== 1450) fail(sc.name, 'aggiorna saldo: Revolut ' + await saldo('Revolut') + ', Fineco ' + await saldo('Fineco'));
+    if (data.movimenti.filter(x => x.tipo === 'saldo' && x.esce === 'Revolut').length !== 1) fail(sc.name, 'aggiorna saldo: righe doppie nel foglio');
+    if (fotoPrima !== await foto()) fail(sc.name, 'aggiornare il saldo ha cambiato spese o budget');
+    if (process.env.FOTO) await page.screenshot({ path: `${process.env.FOTO}/pagina-${sc.name.replace(/\W+/g, '_')}.png` });
+    await page.click('[data-act=lqconto][data-k=Fineco]');
     // Home: la riga segue il mese scelto in alto
     await page.evaluate(() => { location.hash = '#home'; }); await page.waitForTimeout(120);
     const riga = () => page.locator('[data-act=lqapri]').innerText();
