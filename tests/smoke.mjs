@@ -211,18 +211,32 @@ async function scenario(browser, sc) {
     const saldo = c => page.evaluate(c => saldoAl(S.D, flussi(), c, piuGiorni(isoToday(), 0)), c);
     if (await saldo('Fineco') !== 1450) fail(sc.name, `saldo Fineco ${await saldo('Fineco')} invece di 1450`);
     if (!(await page.locator('#view', { hasText: 'Punto più basso di' }).count())) fail(sc.name, 'Liquidità: manca il punto più basso del mese');
-    // v94: aggiorno solo il saldo di un conto, senza spese (budget, spese e altri conti identici)
+    // v95: uscita solo sul conto, con descrizione (budget, Registro e altri conti identici)
     const foto = () => page.evaluate(() => JSON.stringify([S.D.movimenti, S.D.previsioni, computeYear(S.D, S.anno, today()).mesi]));
-    const fotoPrima = await foto();
-    await page.click('[data-act=lqconto][data-k=Revolut]'); await page.click('[data-act=lqsaldo]'); await fuoco('#s1-v');
-    await page.fill('#s1-v', '12,50');
-    if (!/Scende di 7,50/.test(await page.locator('#s1-m').innerText())) fail(sc.name, 'aggiorna saldo: ' + await page.locator('#s1-m').innerText());
-    if (process.env.FOTO) await page.screenshot({ path: `${process.env.FOTO}/foglio-${sc.name.replace(/\W+/g, '_')}.png` });
-    await page.click('#f-s1 button[type=submit]'); await page.waitForTimeout(900);
-    if (await saldo('Revolut') !== 12.5 || await saldo('Fineco') !== 1450) fail(sc.name, 'aggiorna saldo: Revolut ' + await saldo('Revolut') + ', Fineco ' + await saldo('Fineco'));
-    if (data.movimenti.filter(x => x.tipo === 'saldo' && x.esce === 'Revolut').length !== 1) fail(sc.name, 'aggiorna saldo: righe doppie nel foglio');
-    if (fotoPrima !== await foto()) fail(sc.name, 'aggiornare il saldo ha cambiato spese o budget');
-    if (process.env.FOTO) await page.screenshot({ path: `${process.env.FOTO}/pagina-${sc.name.replace(/\W+/g, '_')}.png` });
+    const fotoPrima = await foto(), scatto = async n => { if (process.env.FOTO) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.FOTO}/${n}-${sc.name.replace(/\W+/g, '_')}.png` }); } };
+    await page.click('[data-act=lqconto][data-k=Revolut]'); await page.click('[data-act=lqgiro]'); await fuoco('#gi-i');
+    await page.fill('#gi-i', '7,50'); await page.click('#f-gi button[type=submit]');
+    if (!(await page.locator('#f-gi').count())) fail(sc.name, 'movimento sul conto salvato senza descrizione');
+    await page.fill('#gi-t', 'Soldi a Marco');
+    if (!/da 20,00 € a 12,50 €/.test(await page.locator('#gi-m').innerText())) fail(sc.name, 'movimento sul conto: ' + await page.locator('#gi-m').innerText());
+    await scatto('foglio');
+    await page.click('#f-gi button[type=submit]'); await page.waitForTimeout(900);
+    const giri = () => data.movimenti.filter(x => x.tipo === 'giro');
+    if (giri().length !== 1 || giri()[0].descrizione !== 'Soldi a Marco' || giri()[0].esce !== 'Revolut') fail(sc.name, 'movimento sul conto non salvato: ' + JSON.stringify(giri()));
+    if (await saldo('Revolut') !== 12.5 || await saldo('Fineco') !== 1450) fail(sc.name, 'movimento sul conto: Revolut ' + await saldo('Revolut') + ', Fineco ' + await saldo('Fineco'));
+    await page.evaluate(() => { LQ().iso = isoToday(); render(); }); await scatto('pagina');
+    // lo riapro: "è già compreso" → il saldo torna quello inserito; poi entrata
+    const voce = page.locator('[data-act=lqflusso]', { hasText: 'Soldi a Marco' });
+    await voce.click(); await page.click('[data-gb=no]'); await page.click('#f-gi button[type=submit]'); await page.waitForTimeout(900);
+    if (await saldo('Revolut') !== 20) fail(sc.name, 'movimento già compreso: Revolut ' + await saldo('Revolut'));
+    await voce.click(); await page.click('[data-gb=si]'); await page.click('[data-gv=entrata]'); await page.click('#f-gi button[type=submit]'); await page.waitForTimeout(900);
+    if (await saldo('Revolut') !== 27.5 || giri().length !== 1) fail(sc.name, 'entrata sul conto: Revolut ' + await saldo('Revolut'));
+    // riscrivo il saldo dello stesso giorno: comprende anche il movimento
+    await page.click('.lq-act [data-act=lqsaldi]'); await page.fill('#sa-Revolut', '27,50'); await page.click('#f-sa button[type=submit]'); await page.waitForTimeout(900);
+    if (await saldo('Revolut') !== 27.5) fail(sc.name, 'saldo riscritto: il movimento è contato due volte, ' + await saldo('Revolut'));
+    await voce.click(); await page.click('#gi-del'); await page.click('.sheet [data-r="1"]'); await page.waitForTimeout(900);
+    if (giri().length) fail(sc.name, 'movimento sul conto non eliminato');
+    if (fotoPrima !== await foto()) fail(sc.name, 'i movimenti sul conto hanno cambiato spese o budget');
     await page.click('[data-act=lqconto][data-k=Fineco]');
     // Home: la riga segue il mese scelto in alto
     await page.evaluate(() => { location.hash = '#home'; }); await page.waitForTimeout(120);

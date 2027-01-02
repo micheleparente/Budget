@@ -10,7 +10,7 @@ const st=v=>v===null||v===undefined?'':String(v);
 // data AAAA-MM-GG anche se il foglio la restituisce come data con ora
 const isoData=v=>{if(!v)return null;const t=String(v);if(/^\d{4}-\d{2}-\d{2}$/.test(t))return t;const d=new Date(t);if(isNaN(d))return null;const p2=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
 
-const TC_=['spostamento','saldo','estratto'];
+const TC_=['spostamento','saldo','estratto','giro'];
 function rawToD(raw){
   raw=raw||{};
   const catAll=(raw.categorie||[]).filter(c=>c.id);const entrate=catAll.filter(c=>st(c.tipo)==='entrata').map(c=>({id:st(c.id),nome:st(c.nome),ordine:nz(c.ordine)||0}));

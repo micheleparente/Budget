@@ -38,7 +38,7 @@ function vLiquidita(){
   return lqHd('Liquidità','home')+syncBanner()+
    `<div class="seg" role="group" aria-label="Conto">${CONTI.map(c=>`<button data-act="lqconto" data-k="${c}" aria-pressed="${c===L.conto}">${c}</button>`).join('')}</div>`+
    (av?`<button class="banner warn" data-act="lqcarta" data-k="${av.am}"><span><strong>Fineco Credit da confermare</strong> · addebito del ${ADD_CARTA} ${MESI[+av.am.slice(5)-1]}, ${eur(av.tot)}</span>${ICON.chev}</button>`:'')+
-   `<div class="lq-top"><span class="lbl">${L.iso===ogg?'Oggi, ':''}${dataLunga(L.iso)}${L.iso>ogg?' · previsione':''}</span><span class="big num ${s!=null&&s<0?'neg':''}">${s==null?'—':eur(s)}</span><span class="lbl num">${sotto}</span>${basi.length?`<button class="pill-btn soft lq-agg" data-act="lqsaldo">Aggiorna saldo</button>`:''}</div>`+
+   `<div class="lq-top"><span class="lbl">${L.iso===ogg?'Oggi, ':''}${dataLunga(L.iso)}${L.iso>ogg?' · previsione':''}</span><span class="big num ${s!=null&&s<0?'neg':''}">${s==null?'—':eur(s)}</span><span class="lbl num">${sotto}</span>${basi.length?`<button class="pill-btn soft lq-agg" data-act="lqgiro">Aggiungi movimento</button>`:''}</div>`+
    (basi.length?'':`<section class="card"><h2>Da dove partiamo</h2><p class="note">Apri l'app di ${L.conto} e scrivi il saldo che vedi. Da quel giorno in poi l'app calcola tutto da sola.</p><button class="pill-btn" data-act="lqsaldi" style="justify-content:center">Inserisci i saldi</button></section>`)+
    low+
    `<section class="card lq-cal"><div class="row-head"><button class="ghost" data-act="lqmese" data-k="-1" aria-label="Mese precedente">${ICON.prev}</button><h2>${MESI[m-1]} ${y}</h2><button class="ghost" data-act="lqmese" data-k="1" aria-label="Mese successivo">${ICON.next}</button></div><div class="lq-g lq-w" aria-hidden="true">${['Lu','Ma','Me','Gi','Ve','Sa','Do'].map(x=>`<span>${x}</span>`).join('')}</div><div class="lq-g">${'<span></span>'.repeat(off)}${gg}</div>${L.iso!==ogg?'<button class="link lq-oggi" data-act="lqoggi">Torna a oggi</button>':''}</section>`+
@@ -91,6 +91,7 @@ function sheetFlusso(k){const o=flussi().find(x=>x.k===k);if(!o)return;
   if(o.tipo==='stip'){S.anno=o.anno;render();sheetStip(o.m);return}
   if(o.tipo==='bud'){sheetPrev(o.id);return}
   if(o.tipo==='spo'){sheetSposta(o.id);return}
+  if(o.tipo==='giro'){sheetGiro(o.id);return}
   const ist=o.tipo==='ist',p=ist||o.tipo==='pia'?S.D.previsioni.find(x=>x.id===o.id):null;
   openSheet(o.t,`<form id="f-fl" novalidate style="display:flex;flex-direction:column;gap:14px"><p class="note">${o.importo<0?'Esce da':'Entra su'} ${esc(o.fonte)} · <strong class="num">${eur(Math.abs(o.importo))}</strong>${o.s?' · '+esc(o.s):''}</p>
    ${ist?`<div class="seg" role="group" aria-label="Cosa correggere"><button type="button" data-q="una">Solo questa volta</button><button type="button" data-q="sempre">Ogni mese</button></div>`:''}
@@ -134,23 +135,37 @@ function sheetSposta(id){const s=id?S.D.cassa.find(x=>x.id===id):null;let da=s?f
 async function salvaSposta(id,{importo,da,a,data,uscita}){await put('movimenti/'+(id||newId()),{anno:+data.slice(0,4),mese:+data.slice(5,7),data,tipo:'spostamento',categoria:null,descrizione:'',importo:r2(importo),metodo:null,esce:da,verso:a,uscita:uscita||null})}
 
 // salva i saldi veri: solo righe "saldo", mai una spesa (il budget non cambia)
-async function salvaSaldi(d,L){await batch(async()=>{for(const [c,v] of L)await put('movimenti/saldo-'+c.toLowerCase()+'-'+d,{anno:+d.slice(0,4),mese:+d.slice(5,7),data:d,tipo:'saldo',categoria:null,descrizione:'Saldo '+c,importo:r2(v),metodo:null,esce:c})})}
-// un conto solo, senza passare dalle spese (v94, richiesta di Michele del 2/1/2027)
-function sheetSaldo(conto){const F=flussi(),L=LQ(),ogg=isoToday(),d0=L.iso<=ogg&&saldoAl(S.D,F,conto,L.iso)!=null?L.iso:ogg;
-  openSheet('Aggiorna saldo '+conto,`<form id="f-s1" novalidate style="display:flex;flex-direction:column;gap:14px">
-   <div class="field"><label for="s1-v">Saldo che vedi in banca (€)</label><input id="s1-v" class="big num" inputmode="decimal" autocomplete="off" placeholder="0,00" data-autofocus></div>
-   <p class="note" id="s1-m" style="font-weight:700" aria-live="polite"></p>
-   <div class="field"><label for="s1-d">Saldo del</label><input id="s1-d" type="date" value="${d0}" max="${ogg}"></div>
-   <p class="note">Cambia solo il saldo: nessuna spesa, il budget resta com'è. Vale a fine giornata, quindi i movimenti di ${conto} con quella data si considerano già compresi.</p>
-   <div class="actions"><button class="pill-btn" type="submit">Salva il saldo</button></div></form>`,(el,close)=>{
+// un saldo riscritto comprende tutto ciò che è già registrato quel giorno
+async function salvaSaldi(d,L){await batch(async()=>{for(const [c,v] of L){for(const x of S.D.cassa.filter(x=>x.tipo==='giro'&&x.esce===c&&x.data===d&&x.uscita==='dopo')){const nd=clean(x);nd.uscita=null;await put('movimenti/'+x.id,nd)}
+  await put('movimenti/saldo-'+c.toLowerCase()+'-'+d,{anno:+d.slice(0,4),mese:+d.slice(5,7),data:d,tipo:'saldo',categoria:null,descrizione:'Saldo '+c,importo:r2(v),metodo:null,esce:c})}})}
+// movimento solo sul conto (v95, richiesta di Michele del 2/1/2027): importo e descrizione, scala il conto e non entra mai in Registro e budget.
+// riga del foglio: tipo "giro", esce = conto, verso = uscita|entrata, uscita = "dopo" se va contato anche se quel giorno c'è già un saldo inserito
+function sheetGiro(id){const g=id?S.D.cassa.find(x=>x.id===id):null,L=LQ();let verso=g?g.verso:'uscita',conto=g?g.esce:L.conto,dopo=g?g.uscita==='dopo':true;
+  const resto=S.D.cassa.filter(x=>x.id!==id),base=d=>resto.find(x=>x.tipo==='saldo'&&x.esce===conto&&x.data===d);
+  openSheet(g?'Modifica movimento sul conto':'Movimento sul conto',`<form id="f-gi" novalidate style="display:flex;flex-direction:column;gap:14px">
+   <div class="seg" role="group" aria-label="Tipo"><button type="button" data-gv="uscita">Uscita</button><button type="button" data-gv="entrata">Entrata</button></div>
+   <div class="field"><label for="gi-i">Importo (€)</label><input id="gi-i" class="big num" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${g?inp(g.importo):''}" ${g?'':'data-autofocus'}></div>
+   <div class="field"><label for="gi-t">Descrizione</label><input id="gi-t" autocomplete="off" placeholder="Es. Soldi a Marco" value="${g?esc(g.descrizione):''}"></div>
+   <div class="field"><label>Conto</label><div class="seg" role="group" aria-label="Conto">${CONTI.map(c=>`<button type="button" data-gc="${c}">${c}</button>`).join('')}</div></div>
+   <div class="field"><label for="gi-d">Data</label><input id="gi-d" type="date" value="${g?g.data:L.iso}"></div>
+   <div class="field" id="gi-b"><label id="gi-bl"></label><div class="seg" role="group" aria-labelledby="gi-bl"><button type="button" data-gb="si">Va ancora contato</button><button type="button" data-gb="no">È già compreso</button></div></div>
+   <p class="note" id="gi-m" style="font-weight:700" aria-live="polite"></p>
+   <p class="note">Cambia solo il conto: non compare nel Registro e non tocca il budget.</p>
+   <div class="actions">${g?'<button class="pill-btn danger" type="button" id="gi-del">Elimina</button>':''}<button class="pill-btn" type="submit">Salva</button></div></form>`,(el,close)=>{
     const $=q=>el.querySelector(q);
-    const sy=()=>{const d=$('#s1-d').value,v=num($('#s1-v').value),s=okIso(d)?saldoAl(S.D,F,conto,d):null,x=s==null||isNaN(v)?0:r2(v-s);
-      const dopo=(S.D.cassa||[]).filter(y=>y.tipo==='saldo'&&y.esce===conto&&y.data>d).map(y=>y.data).sort().pop();
-      $('#s1-m').textContent=(s==null?'Nessun saldo prima di questa data.':isNaN(v)?`Nell'app risulta ${eur(s)}`:Math.abs(x)<0.005?'Coincide con quello nell\'app':`${x<0?'Scende':'Sale'} di ${eur(Math.abs(x))} (nell'app ${eur(s)})`)+(okIso(d)&&dopo?` · C'è già un saldo del ${giornoMese(dopo)}: da quel giorno in poi vale quello.`:'')};sy();
-    $('#s1-v').oninput=sy;$('#s1-d').onchange=sy;
-    $('#f-s1').onsubmit=async e=>{e.preventDefault();const d=$('#s1-d').value,v=num($('#s1-v').value);if(isNaN(v)){toast('Scrivi il saldo');return}if(!okIso(d)||d>isoToday()){toast('Scegli una data fino a oggi');return}
-      close();L.iso=d;await salvaSaldi(d,[[conto,v]]);render();toast(`Saldo ${conto} aggiornato`)};
-  },{compact:true});
+    const riga=()=>{const d=$('#gi-d').value;return {id:id||'nuovo',anno:+d.slice(0,4),mese:+d.slice(5,7),data:d,tipo:'giro',categoria:null,descrizione:$('#gi-t').value.trim(),importo:r2(num($('#gi-i').value)),metodo:null,esce:conto,verso,uscita:dopo&&base(d)?'dopo':null}};
+    const sy=()=>{[['gv',verso],['gc',conto],['gb',dopo?'si':'no']].forEach(([k,v])=>el.querySelectorAll(`[data-${k}]`).forEach(b=>b.setAttribute('aria-pressed',b.dataset[k]===v)));
+      const d=$('#gi-d').value,ok=okIso(d),b=ok&&base(d),r=riga(),m=$('#gi-m');$('#gi-b').hidden=!b;if(b)$('#gi-bl').textContent=`Il ${giornoMese(d)} hai già inserito il saldo (${eur(+b.importo)}). Questo movimento:`;
+      if(!ok){m.textContent='Scegli una data.';return}
+      const sal=l=>{const D=Object.assign({},S.D,{cassa:l});return saldoAl(D,flussiCassa(D,today()),conto,d)},p=sal(resto);
+      const poi=resto.filter(x=>x.tipo==='saldo'&&x.esce===conto&&x.data>d).map(x=>x.data).sort().pop();
+      m.textContent=(p==null?`Nessun saldo ${conto} prima di questa data.`:!(r.importo>0)?`Saldo ${conto}: ${eur(p)}`:`Saldo ${conto}: da ${eur(p)} a ${eur(sal(resto.concat(r)))}`)+(poi?` · Il saldo inserito il ${giornoMese(poi)} lo comprende già: da quel giorno non cambia.`:'')};sy();
+    el.querySelectorAll('[data-gv]').forEach(b=>b.onclick=()=>{verso=b.dataset.gv;sy()});el.querySelectorAll('[data-gc]').forEach(b=>b.onclick=()=>{conto=b.dataset.gc;sy()});el.querySelectorAll('[data-gb]').forEach(b=>b.onclick=()=>{dopo=b.dataset.gb==='si';sy()});
+    $('#gi-i').oninput=sy;$('#gi-d').onchange=sy;
+    $('#f-gi').onsubmit=async e=>{e.preventDefault();const r=riga();if(!(r.importo>0)){toast('Scrivi un importo maggiore di zero');return}if(!r.descrizione){toast('Scrivi una descrizione');$('#gi-t').focus();return}if(!okIso(r.data)){toast('Scegli una data');return}
+      delete r.id;close();L.iso=r.data;L.conto=conto;await put('movimenti/'+(id||newId()),r);render();toast(`${verso==='uscita'?'Uscita':'Entrata'} ${conto} salvata`)};
+    if(g)$('#gi-del').onclick=async()=>{close();if(await confirmBox('Elimina movimento',`Eliminare "${esc(g.descrizione)}" da ${eur(+g.importo)}?`,'Elimina',true)){await del('movimenti/'+g.id);toast('Movimento eliminato')}};
+  });
 }
 function sheetSaldi(){const old=(S.D.cassa||[]).filter(x=>x.tipo==='saldo').sort((a,b)=>b.data.localeCompare(a.data)).slice(0,6);
   openSheet('Saldi dei conti',`<form id="f-sa" novalidate style="display:flex;flex-direction:column;gap:14px"><p class="note">Apri le app delle banche e scrivi i saldi che vedi. Valgono a fine giornata: le spese di quel giorno si considerano già comprese. Compila solo i conti che vuoi aggiornare.</p>

@@ -65,13 +65,15 @@ function flussiCassa(D,oggi){
   (D.cassa||[]).filter(x=>x.tipo==='spostamento'&&okIso(x.data)).forEach(x=>{const f=fonteDa(x.esce),carta=f===CARTA,p=leggiPiano(x.uscita)[0];const nm=y=>y===CARTA?'Fineco Credit':contoDi(y)||y;
     add(f,{data:p?p.data:carta?addebitoLibero(D,x.data):x.data,importo:-x.importo,t:x.descrizione||'Ricarica '+(contoDi(x.verso)||x.verso),s:'spostamento',k:'spo:'+x.id+':0',tipo:'spo',id:x.id,idx:0,fissa:!!p,acq:carta?x.data:null});
     add(x.verso,{data:x.data,importo:+x.importo,t:x.descrizione||'Ricarica da '+nm(f),s:'spostamento',k:'spo:'+x.id+':1',tipo:'spo',id:x.id,idx:1})});
+  // movimenti solo sul conto (importo e descrizione): mai nel budget
+  (D.cassa||[]).filter(x=>x.tipo==='giro').forEach(x=>add(x.esce,{data:x.data,importo:(x.verso==='entrata'?1:-1)*x.importo,t:x.descrizione||'Movimento',s:'solo sul conto',k:'giro:'+x.id,tipo:'giro',id:x.id,dopo:x.uscita==='dopo'}));
   // estratti confermati con un importo diverso dalla somma delle spese registrate
   (D.cassa||[]).filter(x=>x.tipo==='estratto'&&x.importo>0&&okIso(x.data)).forEach(x=>{const s=-out.filter(o=>o.acq&&o.data.slice(0,7)===x.data.slice(0,7)).reduce((a,o)=>a+o.importo,0);const d=r2(s-x.importo);if(Math.abs(d)>0.004)add(CARTA,{data:x.data,importo:d,t:'Differenza con la banca',s:'estratto confermato',k:'adj:'+x.id+':0',tipo:'adj',id:x.id,acq:x.data})});
   return out.sort((a,b)=>a.data.localeCompare(b.data));
 }
 // saldo a fine giornata: ultimo saldo inserito + movimenti successivi. null = nessun saldo inserito fino a quel giorno
 function saldoBase(D,conto,iso){return (D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto&&okIso(x.data)&&x.data<=iso).sort((a,b)=>b.data.localeCompare(a.data))[0]||null}
-function saldoAl(D,F,conto,iso){const b=saldoBase(D,conto,iso);return b?r2(F.filter(o=>o.conto===conto&&o.data>b.data&&o.data<=iso).reduce((a,o)=>a+o.importo,+b.importo)):null}
+function saldoAl(D,F,conto,iso){const b=saldoBase(D,conto,iso);return b?r2(F.filter(o=>o.conto===conto&&(o.data>b.data||(o.dopo&&o.data===b.data))&&o.data<=iso).reduce((a,o)=>a+o.importo,+b.importo)):null}
 // giorno e saldo più basso tra due date comprese (il primo giorno, se più giorni hanno lo stesso saldo)
 function puntoBasso(D,F,conto,da,a){let b=null;const base=(D.cassa||[]).filter(x=>x.tipo==='saldo'&&x.esce===conto).map(x=>x.data);
   [...new Set([da,...base,...F.filter(o=>o.conto===conto).map(o=>o.data)])].filter(d=>d>=da&&d<=a).sort().forEach(d=>{const v=saldoAl(D,F,conto,d);if(v!=null&&(!b||v<b.v-0.004))b={v,data:d}});return b}

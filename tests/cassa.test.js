@@ -170,3 +170,17 @@ test('punto più basso del mese: giorno e saldo, il primo se ci sono pari', () =
   assert.equal(C.puntoBasso(D, F, 'Fineco', '2026-11-01', '2026-11-30'), null);
   assert.equal(C.puntoBasso(D, F, 'BBVA', '2027-01-01', '2027-01-31'), null);
 });
+
+test('movimento solo sul conto: scala il conto con la sua descrizione, mai il budget', () => {
+  const g = (data, importo, e = {}) => Object.assign({ id: 'g' + data + importo, tipo: 'giro', data, importo, esce: 'BBVA', verso: 'uscita', descrizione: 'Soldi a Marco' }, e);
+  const D = base({ cassa: [saldo('2026-12-29', 800, 'BBVA'), saldo('2026-12-29', 1000), g('2026-12-28', 5), g('2027-01-02', 30), g('2027-01-04', 10, { verso: 'entrata' }), g('2027-01-20', 40)] });
+  const F = C.flussiCassa(D, oggi), s = d => C.saldoAl(D, F, 'BBVA', d);
+  eq([s('2026-12-29'), s('2027-01-02'), s('2027-01-05'), s('2027-01-31')], [800, 770, 780, 740]);
+  assert.equal(C.saldoAl(D, F, 'Fineco', '2027-01-31'), 1000);
+  assert.equal(F.find(o => o.data === '2027-01-02').t, 'Soldi a Marco');
+  eq(C.computeYear(D, 2027, oggi).mesi, JSON.parse(JSON.stringify(C.computeYear(base(), 2027, oggi).mesi)));
+});
+test('movimento solo sul conto nel giorno del saldo: conta solo se "va ancora contato"', () => {
+  const f = uscita => { const D = base({ cassa: [saldo('2027-01-02', 793.01, 'BBVA'), { id: 'g', tipo: 'giro', data: '2027-01-02', importo: 30, esce: 'BBVA', verso: 'uscita', uscita }] }); return C.saldoAl(D, C.flussiCassa(D, oggi), 'BBVA', '2027-01-05'); };
+  assert.equal(f(null), 793.01); assert.equal(f('dopo'), 763.01);
+});
